@@ -34,6 +34,21 @@ class TransformRules(unittest.TestCase):
         self.assertIsNone(compare_candidate([src],[unrelated],alt,
             {('plain','plain'),*(('left',name) for name in alt)},'photo','Strict',context()))
 
+    def test_temporal_coverage_four_absolute_anchors_enough_for_trim(self):
+        # Eleven samples in the shorter clip, but only four absolute anchors
+        # align exactly. Their span covers most of the shorter clip.
+        short_times=[0.,.28,.85,1.,1.43,2.,2.28,2.85,3.,3.14,3.71]
+        short=[(t,*fingerprint(i+101)[1:]) for i,t in enumerate(short_times)]
+        anchors={1.+row[0]:row[1:] for row in short if row[0].is_integer()}
+        long_times=[0.,.5,1.,1.5,2.,2.5,3.,3.5,4.,4.5,5.,5.5,6.,6.5]
+        long=[(t,*anchors[t]) if t in anchors else (t,*fingerprint(i+501)[1:]) for i,t in enumerate(long_times)]
+        self.assertTrue(strong_match(long,short,'video','Medie'))
+        # Four frames concentrated in a tiny interval must not qualify.
+        concentrated=[(i*.1,*fingerprint(i+701)[1:]) for i in range(4)]
+        left=concentrated+[(float(i),*fingerprint(i+801)[1:]) for i in range(1,7)]
+        right=concentrated+[(float(i),*fingerprint(i+901)[1:]) for i in range(1,7)]
+        self.assertFalse(strong_match(left,right,'video','Medie'))
+
     def test_large_index_does_not_promote_single_band_collisions(self):
         db=sqlite3.connect(':memory:')
         db.executescript('''CREATE TABLE bands(band INTEGER,value INTEGER,item INTEGER,

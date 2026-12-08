@@ -59,3 +59,6 @@ Previous Windows CI 47990818825 succeeded. Integrated full automatic duplicate f
 
 ### Windows checkpoint — milestone 8
 Previous native validation 47992926905: 30/30 tests and development EXE successful. Added seven orientation hypotheses and bounded central crop variants without extra decoding, review-only corner-overlay/color-cast evidence, paired-band retrieval for larger collections, candidate evidence CSV and complete non-mutating plan report. Local 40 pass/1 native skip, real rendered transform fixtures and cap tests. See [milestone 8](WINDOWS_IMPLEMENTATION.md) for precise limitations and benchmarks. Next: safe journal reconciliation/resume, Media Sorter improvements and other module gaps. Windows-first remains mandatory.
+
+### Windows checkpoint — milestone 9
+Hosted milestone 8 failed one transformed shortened-video case (detected but conservatively held); no files lost. Corrected temporal coverage gate and added regression without weakening color/hash thresholds. Added locked, metadata-only journal reconciliation and explicit apply/resume of saved duplicate plans with per-run journal boundary, verified destination, conflict hold and no replay. 49 local pass/1 native skip. See [milestone 9](WINDOWS_IMPLEMENTATION.md); CI revalidation pending. Next: sorter session/action reconciliation, preview controls and remaining modules. No Android or release.

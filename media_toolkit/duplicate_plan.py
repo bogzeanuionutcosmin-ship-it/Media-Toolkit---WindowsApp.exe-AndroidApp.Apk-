@@ -16,7 +16,7 @@ import tempfile
 from .catalog import Catalog
 from .duplicates import letters, existing_number
 from .engine import ffmpeg, find_tool, probe, MediaError
-from .files import Journal, digest, identity, occupied
+from .files import Journal, digest, identity, occupied, available
 from .similarity import LEVELS, bands, distance, match
 from .visual_transforms import (sample, variants, paired_keys, plain_keys, sequence, CROPS,
     CORNERS, corner_match, color_shift_match, coarse_rgb_error)
@@ -77,15 +77,21 @@ def strong_match(left, right, kind, level, frame_check=None):
         for j,b in enumerate(right):
             if frame_check(a,b):
                 pairs.append((i,j,a[0]-b[0]))
-    needed = max(3, math.ceil(min(len(left),len(right))*.45))
+    # Relative and absolute anchors have different densities. Counting all
+    # samples alone penalizes a trimmed clip even when four exact temporal
+    # anchors cover most of its duration. Require count AND time coverage.
+    needed = max(3, math.ceil(min(len(left),len(right))*.35))
+    short_span=min(left[-1][0]-left[0][0],right[-1][0]-right[0][0])
     for shift in sorted({dt for _,_,dt in pairs}):
         i0=j0=-1
-        chosen=[]
+        chosen=[];matched_right=[]
         for i,j,dt in pairs:
             if i>i0 and j>j0 and abs(dt-shift)<=.18:
-                chosen.append(left[i]);i0,j0=i,j
+                chosen.append(left[i]);matched_right.append(right[j]);i0,j0=i,j
         if len(chosen)<needed:
             continue
+        coverage=min(chosen[-1][0]-chosen[0][0],matched_right[-1][0]-matched_right[0][0])
+        if coverage<.45*short_span:continue
         distinct=[]
         for a in chosen:
             if all(distance(a,b)>=8 or color_error(a,b)>=10 for b in distinct):
@@ -348,13 +354,49 @@ def plan_moves(index, plan, root, kind, ctx):
     plan.commit()
 
 
-def apply_plan(plan, state, ctx):
-    if plan.execute("SELECT value FROM run WHERE key='status'").fetchone()!=('ready',):
-        raise ValueError('Plan incomplet sau deja aplicat')
-    total=plan.execute("SELECT COUNT(*) FROM moves WHERE status='planned'").fetchone()[0]
-    plan.execute("UPDATE run SET value='applying' WHERE key='status'");plan.commit()
+def reconcile_plan(plan,journal,ctx,floor):
+    """Match interrupted plan rows to this run's journal records only."""
+    journal.reconcile(ctx)
+    for (family,) in plan.execute("SELECT DISTINCT family FROM moves WHERE status='planned' ORDER BY family"):
+        ctx.check();conflict=None
+        for item,src,dst,ident,category,status,op in plan.execute(
+            "SELECT id,src,dst,ident,category,status,operation FROM moves WHERE family=?"
+            " AND status IN ('planned','moved') ORDER BY id",(family,)):
+            ctx.check();kind='duplicate-'+category
+            if status=='moved':
+                if not op or op<=floor or not journal.confirmed_at(op,src,dst,ident,kind):
+                    conflict='Exemplar mutat anterior, dar identitatea/jurnalul nu mai corespund'
+                    break
+                continue
+            row=journal.db.execute("SELECT id,state FROM operations WHERE src=? AND dst=? AND before=?"
+                " AND id>? AND kind=? ORDER BY id DESC LIMIT 1",(src,dst,ident,floor,kind)).fetchone()
+            if row is None or row[1]=='aborted':
+                continue # live preflight below must still pass
+            if row[1]=='confirmed' and journal.confirmed_at(row[0],src,dst,ident,kind):
+                plan.execute("UPDATE moves SET status='moved',operation=?,error='' WHERE id=?",(row[0],item))
+            else:
+                conflict='Operațiune anterioară neclară sau anulată; verificare manuală'
+                break
+        if conflict:
+            plan.execute("UPDATE moves SET status='held',error=? WHERE family=? AND status='planned'",(conflict,family))
+        plan.commit()
+
+
+def apply_plan(plan, state, ctx, *,resume=False):
     done=0
     with Journal(state/'journal.sqlite3') as journal:
+        status=plan.execute("SELECT value FROM run WHERE key='status'").fetchone()
+        if status==('ready',):
+            floor=journal.db.execute('SELECT COALESCE(MAX(id),0) FROM operations').fetchone()[0]
+            plan.execute("INSERT OR REPLACE INTO run VALUES('journal_floor',?)",(str(floor),))
+            plan.execute("UPDATE run SET value='applying' WHERE key='status'");plan.commit()
+        elif resume and status==('applying',):
+            floor=plan.execute("SELECT value FROM run WHERE key='journal_floor'").fetchone()
+            if floor is None:raise ValueError('Plan vechi întrerupt: verifică jurnalul manual; reluare automată indisponibilă')
+            reconcile_plan(plan,journal,ctx,int(floor[0]))
+        else:
+            raise ValueError('Plan incomplet sau deja aplicat')
+        total=plan.execute("SELECT COUNT(*) FROM moves WHERE status='planned'").fetchone()[0]
         for (family,) in plan.execute("SELECT DISTINCT family FROM moves WHERE status='planned' ORDER BY family"):
             ctx.check()
             # Check every family member before starting any move in that family.
@@ -381,7 +423,7 @@ def apply_plan(plan, state, ctx):
                     plan.commit();ctx.progress(done,total,'Aplicare plan · conflict');break
                 done+=1;plan.commit()
                 ctx.progress(done,total,'Aplicare plan · jurnal Undo')
-    plan.execute("UPDATE run SET value='finished' WHERE key='status'");plan.commit()
+        plan.execute("UPDATE run SET value='finished' WHERE key='status'");plan.commit()
 
 
 def full_duplicates(root,state,kind,level,recursive,ctx,*,apply=True):
@@ -398,25 +440,63 @@ def full_duplicates(root,state,kind,level,recursive,ctx,*,apply=True):
             plan_moves(index,plan,root,kind,ctx)
         plan.execute("INSERT INTO run VALUES('level',?)",(level,));plan.commit()
         if apply:apply_plan(plan,state,ctx)
-        report=Path(name).with_suffix('.csv')
-        try:
-            with report.open('x',encoding='utf-8-sig',newline='') as stream:
-                writer=csv.writer(stream)
-                writer.writerow(['original','destinație','categorie','stare','eroare','operațiune Undo'])
-                writer.writerows(plan.execute('SELECT src,dst,category,status,error,operation FROM moves ORDER BY id'))
-            candidates_report=Path(name).with_name(Path(name).stem+'-candidates.csv')
-            with candidates_report.open('x',encoding='utf-8-sig',newline='') as stream:
-                writer=csv.writer(stream)
-                writer.writerow(['sursă','candidat','confirmare vizuală','dovadă'])
-                writer.writerows(plan.execute('SELECT source,candidate,strong,evidence FROM candidates'))
-            report_note=f' Rapoarte CSV: {report} | {candidates_report}'
-        except OSError as e:
-            report_note=f' Raport CSV indisponibil ({e}); planul SQLite rămâne.'
-        counts=dict(plan.execute('SELECT category,COUNT(*) FROM moves WHERE status=? GROUP BY category',('moved' if apply else 'planned',)))
-        held=plan.execute("SELECT COUNT(*) FROM moves WHERE status='held'").fetchone()[0]
-        errors=plan.execute('SELECT COUNT(*) FROM scan_errors').fetchone()[0]
-        return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; probabile: {counts.get('probable',0)}; "
-                f"{'redenumite' if apply else 'redenumiri propuse'}: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; "
-                f"nemodificate/neconfirmate: {held}; erori scanare: {errors}. Plan și rezultate: {name}." + report_note)
+        return report_plan(plan,name,apply)
+    finally:
+        plan.close()
+
+
+def report_plan(plan,name,apply=True):
+    report=available(Path(name).with_suffix('.csv'))
+    try:
+        with report.open('x',encoding='utf-8-sig',newline='') as stream:
+            writer=csv.writer(stream)
+            writer.writerow(['original','destinație','categorie','stare','eroare','operațiune Undo'])
+            writer.writerows(plan.execute('SELECT src,dst,category,status,error,operation FROM moves ORDER BY id'))
+        candidates_report=available(report.with_name(report.stem+'-candidates.csv'))
+        with candidates_report.open('x',encoding='utf-8-sig',newline='') as stream:
+            writer=csv.writer(stream)
+            writer.writerow(['sursă','candidat','confirmare vizuală','dovadă'])
+            columns={row[1] for row in plan.execute('PRAGMA table_info(candidates)')}
+            writer.writerows(plan.execute('SELECT source,candidate,strong,'+('evidence' if 'evidence' in columns else "''")+' FROM candidates'))
+        report_note=f' Rapoarte CSV: {report} | {candidates_report}'
+    except (OSError,sqlite3.Error) as e:
+        report_note=f' Raport CSV indisponibil ({e}); planul SQLite rămâne.'
+    counts=dict(plan.execute('SELECT category,COUNT(*) FROM moves WHERE status=? GROUP BY category',('moved' if apply else 'planned',)))
+    held=plan.execute("SELECT COUNT(*) FROM moves WHERE status='held'").fetchone()[0]
+    errors=plan.execute('SELECT COUNT(*) FROM scan_errors').fetchone()[0]
+    return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; probabile: {counts.get('probable',0)}; "
+            f"{'redenumite' if apply else 'redenumiri propuse'}: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; "
+            f"nemodificate/neconfirmate: {held}; erori scanare: {errors}. Plan și rezultate: {name}." + report_note)
+
+
+def resume_duplicate_plan(path,state,ctx):
+    """Apply a saved dry-run plan or resume an interrupted current-version plan.
+
+    The user must explicitly select an application-generated plan in the state
+    directory. Never resume arbitrary databases or reapply finished plans.
+    """
+    state=Path(state).absolute();path=Path(path).absolute()
+    if (path.parent.resolve()!=state.resolve() or path.is_symlink() or
+        not path.name.startswith('duplicate-plan-') or path.suffix!='.sqlite3' or not path.is_file()):
+        raise ValueError('Selectează un plan SQLite creat de aplicație din directorul de stare')
+    plan=sqlite3.connect(path)
+    try:
+        plan.execute('PRAGMA cache_size=-8192');plan.execute('PRAGMA temp_store=FILE')
+        info=dict(plan.execute('SELECT key,value FROM run'))
+        if info.get('status') not in ('ready','applying') or info.get('kind') not in ('photo','video'):
+            raise ValueError('Plan incomplet sau deja finalizat')
+        root=Path(info['root'])
+        if not root.is_absolute() or not root.is_dir():raise ValueError('Folderul sursă nu este disponibil')
+        root=Path(os.path.abspath(root))
+        for src,dst,ident,category in plan.execute("SELECT src,dst,ident,category FROM moves WHERE status IN ('planned','moved')"):
+            ctx.check()
+            source=Path(src);destination=Path(dst)
+            if (not source.is_absolute() or not destination.is_absolute() or
+                source==destination or not Path(os.path.abspath(source)).is_relative_to(root) or
+                not Path(os.path.abspath(destination)).is_relative_to(root) or
+                category not in ('unique','exact','probable','empty') or len(json.loads(ident))!=4):
+                raise ValueError('Plan invalid: cale sau identitate în afara sursei')
+        apply_plan(plan,state,ctx,resume=True)
+        return report_plan(plan,path)
     finally:
         plan.close()

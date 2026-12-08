@@ -10,7 +10,7 @@ from .modules import analyze
 from .files import Journal
 from .sorter import SortSession
 from .duplicates import exact_duplicates
-from .duplicate_plan import full_duplicates
+from .duplicate_plan import full_duplicates, resume_duplicate_plan
 from .operations import convert, cut, frames, remux_candidate, enhance, ENCODERS, FILTERS
 
 MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Photo','Identificare fotografii duplicate'),
@@ -42,6 +42,7 @@ class App(tk.Tk):
         self.progress=ttk.Progressbar(bottom,mode='determinate'); self.progress.pack(fill='x',pady=4)
         ttk.Button(bottom,text='Anulează lucrarea activă',command=self.worker.cancel_current).pack(side='left')
         ttk.Button(bottom,text='Undo ultima operațiune',command=self.undo).pack(side='right')
+        ttk.Button(bottom,text='Verifică jurnalul',command=self.reconcile).pack(side='right',padx=4)
         self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.home(); self.after(150,self.poll)
 
@@ -183,6 +184,13 @@ class App(tk.Tk):
             if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
             self.submit(name+' · analiză vizuală',lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx,apply=False))
         ttk.Button(self.body,text='Raport complet (fără mutare)',command=visual).pack(anchor='w')
+        def resume():
+            p=filedialog.askopenfilename(parent=self,initialdir=self.state_dir,title='Plan salvat Media Toolkit',
+                                         filetypes=[('Planuri SQLite','duplicate-plan-*.sqlite3')])
+            if not p:return
+            if not messagebox.askyesno('Aplică / reia planul','Aplică mutările din planul selectat? Identitățile și destinațiile sunt verificate din nou; conflictele rămân pe loc.'):return
+            self.submit('Duplicate · plan salvat',lambda ctx:resume_duplicate_plan(Path(p),self.state_dir,ctx))
+        ttk.Button(self.body,text='Aplică / reia plan salvat',command=resume).pack(anchor='w',pady=4)
 
     def transform_screen(self,name):
         self.clear();ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
@@ -256,6 +264,15 @@ class App(tk.Tk):
         def action(ctx):
             with Journal(self.state_dir/'journal.sqlite3') as journal: return journal.undo(ctx)
         self.submit('Undo',action)
+
+    def reconcile(self):
+        def action(ctx):
+            with Journal(self.state_dir/'journal.sqlite3') as journal:
+                counts=journal.reconcile(ctx)
+            return (f"Jurnal verificat (fără mutări): confirmate {counts['confirmed']}; "
+                    f"nepornite {counts['aborted']}; Undo confirmat {counts['undone']}; "
+                    f"verificare manuală {counts['uncertain']}")
+        self.submit('Verificare jurnal',action)
 
     def poll(self):
         s=self.worker.snapshot()
