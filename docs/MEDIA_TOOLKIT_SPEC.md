@@ -1,6 +1,6 @@
 # MEDIA TOOLKIT — Specificație funcțională oficială
 
-Data: 2026-12-08. Revizia 0.1. Stadiu: **PROIECTARE; fără autorizare de implementare**.
+Data: 2026-12-08. Revizia 0.1. Stadiu: **implementare Windows autorizată la 2026-12-08; Android după finalizarea Windows**.
 Sursă: cerințele proprietarului și alegerile 1–16 aprobate la 2026-12-08. Regulile de siguranță propuse pentru detaliile nedefinite sunt marcate ca principii de proiectare, nu ca implementări sau teste.
 
 ## 0. Scop și interfață

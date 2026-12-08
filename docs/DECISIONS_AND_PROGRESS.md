@@ -33,3 +33,7 @@ Decizii inițiale incluse în spec: meniu cu 10 module; redenumire VideoN/FotoN,
 
 ## Următorul pas
 Continuă numai documentarea, rafinând punctele deschise împreună cu proprietarul; stabilește compatibilitatea, arhitectura, testele și milestone-urile înainte de autorizarea implementării. Nu porni dezvoltarea pe baza acestui checkpoint fără confirmarea explicită a proprietarului.
+
+## 2026-12-08 — autorizarea dezvoltării (înlocuiește restricția de documentare)
+
+Proprietarul a autorizat implementarea Windows mai întâi, până la finalizare, apoi Android APK. Prioritate critică: aplicația și PC-ul rămân responsive chiar cu colecții foarte mari. Motorul de bază Windows și prima secțiune File Analyzer sunt în dezvoltare; consultați [checkpoint-ul Windows](WINDOWS_IMPLEMENTATION.md) pentru dovezi și limite. Nu considerați aplicația finalizată sau publicată.

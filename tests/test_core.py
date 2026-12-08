@@ -1,0 +1,76 @@
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from media_toolkit.catalog import Catalog
+from media_toolkit.jobs import Context, PROFILES, Worker, Cancelled
+from media_toolkit.files import Journal
+from media_toolkit.modules import analyze
+
+
+def context():return Context(threading.Event(),lambda *args:None,PROFILES['Echilibrat'])
+
+
+class Core(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)/'media'; self.root.mkdir(); self.state=Path(self.tmp.name)/'state'
+    def tearDown(self): self.tmp.cleanup()
+    def test_inventory_large_and_excludes(self):
+        for i in range(5000): (self.root/f'clip{i}.mp4').touch()
+        (self.root/'Corupte').mkdir(); (self.root/'Corupte'/'ignore.mp4').touch()
+        (self.root/'sub').mkdir(); (self.root/'sub'/'extra.jpg').touch()
+        with Catalog(self.state) as c:
+            self.assertEqual(c.scan(self.root,context(),True),5001)
+            self.assertEqual(sum(1 for _ in c.rows(page=71)),5001)
+    def test_cancel_scan(self):
+        (self.root/'one.mp4').touch(); ctx=context(); ctx.cancel.set()
+        with Catalog(self.state) as c:
+            with self.assertRaises(Cancelled):c.scan(self.root,ctx)
+    def test_move_undo_after_restart(self):
+        src=self.root/'a.mp4'; src.write_bytes(b'original'); dest=self.root/'MP4'/'a.mp4'; db=self.state/'journal.sqlite3'
+        with Journal(db) as j:j.move(src,dest,context())
+        self.assertFalse(src.exists()); self.assertEqual(dest.read_bytes(),b'original')
+        with Journal(db) as j:j.undo(context())
+        self.assertEqual(src.read_bytes(),b'original'); self.assertFalse(dest.exists())
+    def test_undo_conflict_does_not_overwrite(self):
+        src=self.root/'a.mp4'; src.write_bytes(b'original'); dest=self.root/'MP4'/'a.mp4'
+        with Journal(self.state/'journal.sqlite3') as j:
+            j.move(src,dest,context()); src.write_bytes(b'new')
+            with self.assertRaises(ValueError):j.undo(context())
+        self.assertEqual(src.read_bytes(),b'new'); self.assertEqual(dest.read_bytes(),b'original')
+    def test_delete_is_recoverable(self):
+        src=self.root/'a.jpg'; src.write_bytes(b'original')
+        with Journal(self.state/'journal.sqlite3') as j:j.delete(src,self.root,context())
+        self.assertFalse(src.exists()); self.assertEqual(len(list((self.root/'.media-toolkit-trash').glob('*/*'))),1)
+        with Journal(self.state/'journal.sqlite3') as j:j.undo(context())
+        self.assertEqual(src.read_bytes(),b'original')
+    def test_sort_format_collision(self):
+        (self.root/'a.mp4').write_bytes(b'a'); (self.root/'b.jpg').write_bytes(b'b'); (self.root/'MP4').mkdir(); (self.root/'MP4'/'a.mp4').write_bytes(b'existing')
+        result=analyze(self.root,self.state,'Format',False,context())
+        self.assertIn('Mutate: 2',result); self.assertEqual((self.root/'MP4'/'a.mp4').read_bytes(),b'existing')
+        self.assertEqual((self.root/'MP4'/'a (1).mp4').read_bytes(),b'a'); self.assertEqual((self.root/'JPG'/'b.jpg').read_bytes(),b'b')
+    def test_worker_serial(self):
+        worker=Worker(); order=[]; done=threading.Event()
+        def job(n):
+            def run(ctx): order.append(('start',n)); time.sleep(.025); order.append(('end',n)); done.set() if n==3 else None
+            return run
+        try:
+            for i in (1,2,3):worker.submit(str(i),job(i))
+            self.assertTrue(done.wait(3)); self.assertEqual(order,[('start',1),('end',1),('start',2),('end',2),('start',3),('end',3)])
+        finally:worker.close()
+    def test_worker_cancel(self):
+        w=Worker(); started=threading.Event()
+        def run(ctx):
+            started.set()
+            while True:ctx.check(); time.sleep(.01)
+        try:
+            w.submit('test',run); self.assertTrue(started.wait(1)); w.cancel_current()
+            for _ in range(100):
+                if w.snapshot().state=='cancelled': break
+                time.sleep(.02)
+            self.assertEqual(w.snapshot().state,'cancelled')
+        finally:w.close()
+
+if __name__=='__main__': unittest.main()

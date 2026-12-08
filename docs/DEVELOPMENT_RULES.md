@@ -1,6 +1,6 @@
 # Media Toolkit — reguli de dezvoltare, performanță și siguranță
 
-Data: 2026-12-08. Stadiu: documentare; **nu porni implementarea fără autorizarea proprietarului**.
+Data: 2026-12-08. Stadiu: dezvoltare Windows autorizată de proprietar la 2026-12-08; APK Android numai după finalizarea Windows.
 
 ## 1. Reguli de coordonare
 - Spec documentat înaintea implementării. Deciziile proprietarului au prioritate față de propunerile neaprobate; marchează clar datele și statutul.

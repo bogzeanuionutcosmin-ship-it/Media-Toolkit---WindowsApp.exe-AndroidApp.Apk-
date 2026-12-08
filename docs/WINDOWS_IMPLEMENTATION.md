@@ -1,0 +1,17 @@
+# Windows-first implementation — 2026-12-08
+
+## Scope and sequence (owner-approved)
+The owner explicitly authorized implementation, Windows to completion first, Android APK only afterward. All ten modules remain in scope. No Android implementation yet. No release or hardware acceptance yet.
+
+## Technical decision for first vertical slice
+Python 3.12 standard library (Tk lightweight native widgets, sqlite3 local journal/index, single worker thread, subprocess adapters). FFmpeg/ffprobe discovered from a local installation or tools directory, invoked without shell. No network service, paid API, modern GPU or giant ML model required. This is a pragmatic Windows candidate, not an assurance of compatibility with the actual i7-870/GT 420/Windows version; verify a Windows package and benchmark real hardware. Android will need separately selected platform UI/adapters after Windows completion; keep engines modular. Use a CPU-compatible FFmpeg build, validate licenses before distribution, do not bundle unverified binaries. Python runtime, FFmpeg and packaging licensing/version support must be verified before release.
+
+## Resource constraints
+- SQLite catalog on disk; batches 128/256/512 depending on profile, paginated reads, no full file list loaded into UI. Traversal skips links/junctions and generated folders; recursive scan is optional and off by default until the final contract is approved.
+- Single bounded background queue (32 jobs), throttled snapshots at ~8 Hz, cancellation cooperative. FFmpeg subprocesses run below-normal priority on Windows and have thread/filter limits; real usage needs benchmark because codecs may have additional internal threads.
+- Per operation persistent journal recorded before filesystem changes. In-volume moves avoid copying; collision no-overwrite. Cross-volume copy verification uses streaming SHA-256, with crash/conflict left as uncertain rather than deleting anything. Undo for moved/deleted files persists across restart. Folder handling, automatic reconciliation of uncertain operations, bounded retention, persistent job queue and pause/resume are still pending.
+- First version of File Analyzer: format by extension (actual detected container not yet complete), resolution, duration brackets, FPS through ffprobe, safe moves. Unknown/failed probes remain in place; no assumption of corruption. Format validation and persistent detailed error report pending.
+- UI menu lists 10 modules, explicitly marks unsupported modules. No mock presented as complete. No user media processed.
+
+## Evidence
+Local Linux Python 3.12.16 and FFmpeg 7.1.5 available. Eight synthetic tests pass: 5,001-file incremental inventory, recursive exclusions, cancel, serial queue, persisted undo after restart, collision protection, recoverable delete, file sorting. No UI render, Windows EXE, Windows test or actual-hardware benchmark yet. This is not a release.

@@ -1,0 +1,131 @@
+"""One bounded background worker; UI observes snapshots instead of per-file events."""
+from dataclasses import dataclass, replace
+from pathlib import Path
+from queue import Queue, Full, Empty
+from threading import Event, Lock, Thread
+from time import monotonic
+from typing import Callable
+
+
+class Cancelled(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    threads: int
+    scan_batch: int
+    samples: int
+
+
+PROFILES = {
+    'Economic': Profile('Economic', 1, 128, 3),
+    'Echilibrat': Profile('Echilibrat', 2, 256, 5),
+    'Maxim': Profile('Maxim', 4, 512, 8),
+}
+
+
+@dataclass(frozen=True)
+class Status:
+    title: str = 'Pregătit'
+    state: str = 'idle'
+    done: int = 0
+    total: int | None = None
+    message: str = ''
+    pending: int = 0
+    elapsed: float = 0.0
+
+
+class Context:
+    def __init__(self, cancel: Event, publish: Callable, profile: Profile):
+        self.cancel = cancel
+        self._publish = publish
+        self.profile = profile
+        self._last = 0.0
+
+    def check(self):
+        if self.cancel.is_set():
+            raise Cancelled('Operațiune anulată; modificările confirmate rămân în jurnal.')
+
+    def progress(self, done: int, total: int | None = None, message: str = '', force=False):
+        self.check()
+        now = monotonic()
+        if force or now - self._last >= .12:
+            self._publish(done, total, message)
+            self._last = now
+
+
+class Worker:
+    def __init__(self):
+        self._q = Queue(maxsize=32)
+        self._lock = Lock()
+        self._status = Status()
+        self._cancel = None
+        self._closed = False
+        self._thread = Thread(target=self._loop, name='media-worker', daemon=True)
+        self._thread.start()
+
+    def submit(self, title: str, action: Callable[[Context], str | None], profile='Echilibrat'):
+        with self._lock:
+            if self._closed:
+                raise RuntimeError('Worker closed')
+            try:
+                self._q.put_nowait((title, action, PROFILES[profile]))
+            except Full as e:
+                raise RuntimeError('Coada este plină (32 lucrări).') from e
+
+    def snapshot(self):
+        with self._lock:
+            return replace(self._status, pending=self._q.qsize())
+
+    def cancel_current(self):
+        with self._lock:
+            if self._cancel:
+                self._cancel.set()
+                self._status = replace(self._status, state='cancelling')
+
+    def close(self):
+        # Discard queued work; active operation cooperatively stops at a safe boundary.
+        with self._lock:
+            self._closed = True
+            if self._cancel:
+                self._cancel.set()
+            while True:
+                try: self._q.get_nowait()
+                except Empty: break
+            self._q.put_nowait(None)
+
+    @property
+    def stopped(self):
+        return not self._thread.is_alive()
+
+    def _loop(self):
+        while True:
+            item = self._q.get()
+            if item is None:
+                return
+            title, action, profile = item
+            cancel = Event()
+            start = monotonic()
+            with self._lock:
+                if self._closed:
+                    return
+                self._cancel = cancel
+                self._status = Status(title=title, state='running')
+
+            def publish(done, total, message):
+                with self._lock:
+                    self._status = replace(self._status, done=done, total=total,
+                                           message=message, elapsed=monotonic()-start)
+            try:
+                result = action(Context(cancel, publish, profile))
+                state, message = 'completed', result or 'Finalizat.'
+            except Cancelled as e:
+                state, message = 'cancelled', str(e)
+            except Exception as e:
+                state, message = 'failed', f'{type(e).__name__}: {e}'
+            with self._lock:
+                self._cancel = None
+                self._status = replace(self._status, state=state, message=message,
+                                       elapsed=monotonic()-start)
