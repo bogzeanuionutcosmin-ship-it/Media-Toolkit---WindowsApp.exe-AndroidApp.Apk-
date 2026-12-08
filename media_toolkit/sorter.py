@@ -10,9 +10,11 @@ from .catalog import entries
 from .files import Journal, available, identity, verified_presence
 from .engine import ffmpeg, probe
 from .jobs import Cancelled
+from .sorter_folders import FolderActions,plain_folder_name,same_path
+from .files import direct_directory_identity
 
 
-class SortSession:
+class SortSession(FolderActions):
     def __init__(self,state,root):
         self.state=Path(state);self.root=Path(root).absolute();self.state.mkdir(parents=True,exist_ok=True)
         key=hashlib.sha256(os.path.normcase(str(self.root)).encode()).hexdigest()
@@ -20,15 +22,18 @@ class SortSession:
         self.db.execute('PRAGMA cache_size=-8192');self.db.execute('PRAGMA journal_mode=WAL');self.db.execute('PRAGMA synchronous=FULL')
         self.db.executescript('''CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,path TEXT UNIQUE,kind TEXT,state TEXT DEFAULT 'pending',op INTEGER);
         CREATE INDEX IF NOT EXISTS pending ON items(state,id); CREATE INDEX IF NOT EXISTS processed ON items(id) WHERE state!='pending';
+        CREATE INDEX IF NOT EXISTS processed_op ON items(op) WHERE state='processed';
         CREATE TABLE IF NOT EXISTS destinations(key TEXT PRIMARY KEY,path TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS config(name TEXT PRIMARY KEY,value TEXT);
         CREATE TABLE IF NOT EXISTS intent(slot INTEGER PRIMARY KEY CHECK(slot=1),item INTEGER,action TEXT,
           src TEXT,dst TEXT,ident TEXT,floor INTEGER,op INTEGER);''')
 
-    def load(self,ctx):
+        self.init_folder_actions()
+
+    def load(self,ctx,sync_folders=True):
         if self.db.execute("SELECT 1 FROM config WHERE name='scan_complete'").fetchone():
             if not self.db.execute("SELECT 1 FROM config WHERE name='total'").fetchone():self._initialize_counts()
-            self.recover(ctx)
+            self.recover(ctx);self.recover_folders(ctx,sync=sync_folders)
             return
         count=0;batch=[]
         for path,_,_,kind,_ in entries(self.root):
@@ -52,11 +57,15 @@ class SortSession:
         key=key.lower().strip();path=Path(path).absolute()
         if len(key)!=1 or not key.isalnum():raise ValueError('Alege o singură literă/cifră pentru tastă')
         if key in ('x','z','s'):raise ValueError('X, Z, S sunt rezervate pentru delete, undo, skip')
-        if path==self.root:raise ValueError('Destinația nu poate fi folderul sursă')
+        if same_path(path,self.root):raise ValueError('Destinația nu poate fi folderul sursă')
+        if create:
+            if not same_path(path.parent,self.root):raise ValueError('Creează doar subfolder direct al sursei')
+            plain_folder_name(path.name);direct_directory_identity(self.root)
+        if any(same_path(raw,path) for _,raw in self.destinations()):raise ValueError('Destinație existentă')
         if self.db.execute('SELECT 1 FROM destinations WHERE key=? OR path=?',(key,str(path))).fetchone():
             raise ValueError('Tasta sau destinația există deja')
         if create:path.mkdir(parents=False,exist_ok=False)
-        if not path.is_dir() or path.is_symlink() or (hasattr(os.path,'isjunction') and os.path.isjunction(path)):raise NotADirectoryError(path)
+        direct_directory_identity(path)
         self.db.execute('INSERT INTO destinations VALUES(?,?)',(key,str(path)));self.db.commit()
     def remove_destination(self,key):self.db.execute('DELETE FROM destinations WHERE key=?',(key,));self.db.commit()
     def _change_state(self,item,status,op=None):
@@ -124,22 +133,35 @@ class SortSession:
             op=journal.move(src,dest,ctx,kind=kind,expected=before)
             self._change_state(item_id,'processed',op)
 
-    def undo(self,ctx):
-        self.recover(ctx)
-        row=self.db.execute("SELECT id,path,state,op FROM items WHERE state!='pending' ORDER BY id DESC LIMIT 1").fetchone()
-        if not row:return
-        item,path,status,op=row
-        if op is not None:
-            with Journal(self.state/'journal.sqlite3') as journal:
+    def undo(self,ctx,kind=None):
+        self.recover(ctx);self.recover_folders(ctx,sync=False)
+        if kind not in (None,'move','delete','skip'):raise ValueError('Tip Undo invalid')
+        if kind=='skip':
+            row=self.db.execute("SELECT id FROM items WHERE state='skipped' ORDER BY id DESC LIMIT 1").fetchone()
+            if row:self._change_state(row[0],'pending')
+            return
+        with Journal(self.state/'journal.sqlite3') as journal:
+            if kind:
+                # Indexed lookup of the latest operation of the requested type,
+                # not a full list of processed media in memory.
+                self.db.execute('ATTACH DATABASE ? AS undo_journal',(str(self.state/'journal.sqlite3'),))
+                try:
+                    row=self.db.execute("SELECT i.id,i.path,i.state,i.op FROM items i JOIN undo_journal.operations o ON i.op=o.id WHERE i.state='processed' AND o.kind=? ORDER BY i.op DESC LIMIT 1",(kind,)).fetchone()
+                finally:self.db.execute('DETACH DATABASE undo_journal')
+            else:
+                row=self.db.execute("SELECT id,path,state,op FROM items WHERE state!='pending' ORDER BY id DESC LIMIT 1").fetchone()
+            if not row:return
+            item,path,status,op=row
+            if op is not None:
                 record=journal.db.execute('SELECT src,dst,before,after,state FROM operations WHERE id=?',(op,)).fetchone()
-                if record and record[0]==path and record[4]=='undone' and Path(path).is_file():
+                if record and record[0]==path and record[4]=='undone' and Path(path).is_file() and identity(path)==json.loads(record[3]):
                     self._change_state(item,'pending');return
                 if not record or record[0]!=path or record[4]!='confirmed' or not journal.confirmed_at(op,record[0],record[1],record[2]):
-                    raise ValueError('Operațiunea nu mai poate fi anulată în siguranță')
+                    raise ValueError('Operațiunea nu mai poate fi anulată în siguranță; pentru un folder redenumit, anulează mai întâi redenumirea.')
                 self._intent(item,'undo',record[0],record[1],json.loads(record[3]),0,op)
                 journal.undo(ctx,op)
                 self._change_state(item,'pending')
-        else:self._change_state(item,'pending')
+            else:self._change_state(item,'pending')
 
     def preview(self,ctx,seconds=0.,zoom=1.,metadata=None,*,row=None,cached=None):
         row=self.current() if row is None else row

@@ -95,7 +95,15 @@ class App(tk.Tk):
         source=tk.StringVar();self.path_field('Folder sursă',source,True)
         split=ttk.Frame(self.body);split.pack(fill='both',expand=True)
         left=ttk.Frame(split,padding=4);left.pack(side='left',fill='both',expand=True)
-        right=ttk.Frame(split,padding=4);right.pack(side='right',fill='both',expand=True)
+        # Keep the new folder/undo controls reachable on the minimum window.
+        side=ttk.Frame(split);side.pack(side='right',fill='both',expand=True)
+        side_canvas=tk.Canvas(side,width=320,height=200,highlightthickness=0)
+        side_scroll=ttk.Scrollbar(side,orient='vertical',command=side_canvas.yview)
+        side_canvas.configure(yscrollcommand=side_scroll.set)
+        side_scroll.pack(side='right',fill='y');side_canvas.pack(side='left',fill='both',expand=True)
+        right=ttk.Frame(side_canvas,padding=4);side_win=side_canvas.create_window(0,0,window=right,anchor='nw')
+        right.bind('<Configure>',lambda e:side_canvas.configure(scrollregion=side_canvas.bbox('all')))
+        side_canvas.bind('<Configure>',lambda e:side_canvas.itemconfigure(side_win,width=e.width))
         image=ttk.Label(left,text='Alege folderul');image.pack(fill='both',expand=True)
         caption=tk.StringVar();ttk.Label(left,textvariable=caption,wraplength=390).pack()
         seek=tk.StringVar(value='0');zoom=tk.StringVar(value='1')
@@ -124,7 +132,7 @@ class App(tk.Tk):
             current['playing']=False;current['play_generation']+=1
         def stop_prefetch():
             if self.prefetch_stop is not None:self.prefetch_stop.set();self.prefetch_stop=None
-        def enqueue(action,root=None,seconds=0.,scale=1.,metadata=None):
+        def enqueue(action,root=None,seconds=0.,scale=1.,metadata=None,reload_folders=False):
             if current['busy']:return
             stop_play();stop_prefetch()
             root=root or current['root']
@@ -140,7 +148,7 @@ class App(tk.Tk):
                     if token==self.sort_token:latest(self.sort_updates,(token,payload));published=True
                 try:
                     with SortSession(self.state_dir,root) as session:
-                        session.load(ctx)
+                        session.load(ctx,sync_folders=reload_folders)
                         action_error=''
                         if action:
                             try:action(session,ctx)
@@ -169,8 +177,8 @@ class App(tk.Tk):
             if not self.submit('Media Sorter',job):current['busy']=False
         def load():
             if current['busy'] or not source.get().strip():return
-            current['root']=Path(source.get().strip());current['id']=None;current['identity']=None
-            enqueue(None)
+            current['root']=Path(source.get().strip());current['id']=None;current['identity']=None;cache[0]=None
+            enqueue(None,reload_folders=True)
         def move(action):
             if current['busy'] or current['id'] is None:return
             if action!='s' and current['identity'] is None:
@@ -254,15 +262,31 @@ class App(tk.Tk):
             if k in current['keys'] and messagebox.askyesno('Elimină asociere','Elimină tasta din sesiune, fără a șterge folderul sau fișierele?'):
                 enqueue(lambda session,ctx:session.remove_destination(k))
         ttk.Button(right,text='Elimină asociere tastă (nu folder)',command=unlink_target).pack(fill='x')
+        def rename_target():
+            k=key.get().strip().lower();name=folder.get().strip()
+            if k in current['keys'] and name:
+                enqueue(lambda session,ctx:session.rename_folder(k,name,ctx))
+        def delete_target():
+            k=key.get().strip().lower()
+            if k in current['keys'] and messagebox.askyesno('Șterge folder recuperabil','Mută întregul folder și conținutul acestuia în carantina sursei? Nu se șterge definitiv nimic.'):
+                enqueue(lambda session,ctx:session.delete_folder(k,ctx))
+        folder_controls=ttk.Frame(right);folder_controls.pack(fill='x',pady=2)
+        ttk.Button(folder_controls,text='Redenumește',command=rename_target).pack(side='left',expand=True,fill='x')
+        ttk.Button(folder_controls,text='Șterge folder',command=delete_target).pack(side='left',expand=True,fill='x')
+        ttk.Button(folder_controls,text='Undo folder',command=lambda:enqueue(lambda session,ctx:session.undo_folder(ctx))).pack(side='left',expand=True,fill='x')
         controls=ttk.Frame(right);controls.pack(fill='x',pady=4)
         ttk.Button(controls,text='Skip (S)',command=lambda:move('s')).pack(side='left')
         ttk.Button(controls,text='Delete (X)',command=lambda:move('x')).pack(side='left')
         self.sort_undo=lambda:enqueue(lambda session,ctx:session.undo(ctx))
         ttk.Button(controls,text='Undo (Z)',command=self.sort_undo).pack(side='left')
+        undo_controls=ttk.Frame(right);undo_controls.pack(fill='x',pady=2)
+        ttk.Button(undo_controls,text='Undo Move',command=lambda:enqueue(lambda session,ctx:session.undo(ctx,'move'))).pack(side='left',expand=True,fill='x')
+        ttk.Button(undo_controls,text='Undo Delete',command=lambda:enqueue(lambda session,ctx:session.undo(ctx,'delete'))).pack(side='left',expand=True,fill='x')
+        ttk.Button(undo_controls,text='Undo Skip',command=lambda:enqueue(lambda session,ctx:session.undo(ctx,'skip'))).pack(side='left',expand=True,fill='x')
         ttk.Checkbutton(right,text='Prefetch următorul (nu Economic)',variable=prefetch_enabled,
                         command=lambda:stop_prefetch() if not prefetch_enabled.get() else None).pack(anchor='w')
         ttk.Button(right,text='Încarcă / reia sursa',command=load).pack(fill='x')
-        ttk.Label(right,text='Redare video silențioasă, salt, pas aproximativ după FPS și zoom foto. Prefetch opțional; audio și editarea folderelor rămân de finalizat.',wraplength=320).pack(anchor='w')
+        ttk.Label(right,text='Folder: introdu tasta și noul nume. Redenumirea/ștergerea fizică este permisă doar pentru subfolderele directe ale sursei; ștergerea este recuperabilă. Redare silențioasă, pas aproximativ FPS.',wraplength=320).pack(anchor='w')
         def keypress(event):
             if isinstance(event.widget,(ttk.Entry,tk.Entry,ttk.Combobox)):return
             k=event.char.lower()

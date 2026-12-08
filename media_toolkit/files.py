@@ -85,6 +85,70 @@ def move_file(source, dest, ctx, expected):
         temp.unlink(missing_ok=True)
 
 
+FOLDER_KINDS=frozenset(('folder-rename','folder-delete'))
+
+
+def direct_directory_identity(path):
+    """Stable directory ID; all path components must be real directories."""
+    path=Path(path).absolute()
+    for part in (path,*path.parents):
+        if not part.is_dir() or part.is_symlink() or (hasattr(os.path,'isjunction') and os.path.isjunction(part)):
+            raise ValueError(f'Folder indisponibil sau redirecționat: {part}')
+    stat=path.stat()
+    if not stat.st_ino:raise ValueError('Identitate folder indisponibilă')
+    # NTFS creation time is unchanged by rename/content additions; helps
+    # distinguish a reused file identifier from the original directory.
+    created=getattr(stat,'st_birthtime_ns',None)
+    if created is None and os.name=='nt':created=stat.st_ctime_ns
+    return [stat.st_dev,stat.st_ino]+([created] if created is not None else [])
+
+
+def _rename_directory_noreplace(src,dst):
+    if os.name=='nt':
+        os.rename(src,dst) # Windows fails when the destination exists
+    elif __import__('sys').platform.startswith('linux'):
+        # Never use POSIX rename() which can silently replace an empty folder.
+        import ctypes
+        libc=ctypes.CDLL(None,use_errno=True)
+        rename=getattr(libc,'renameat2',None)
+        if rename is None:raise OSError('Atomic no-replace directory rename unavailable')
+        rename.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint]
+        rename.restype=ctypes.c_int
+        if rename(-100,os.fsencode(src),-100,os.fsencode(dst),1):
+            error=ctypes.get_errno()
+            raise OSError(error,os.strerror(error),str(dst))
+    else:raise OSError('Atomic no-replace directory rename unavailable')
+
+
+def move_directory(src,dst,ctx,expected):
+    """Same-volume rename of a directory tree; never recursively copy/delete."""
+    src,dst=Path(src).absolute(),Path(dst).absolute()
+    ctx.check()
+    if direct_directory_identity(src)!=expected:raise ValueError('Folderul s-a schimbat')
+    if dst==src or src in dst.parents:raise ValueError('Destinație folder invalidă')
+    if verified_presence(dst):raise FileExistsError(dst)
+    # Quarantine parent may already exist; refuse redirecting components before
+    # mkdir as well as after it. No directory tree is traversed.
+    parent=dst.parent
+    existing=parent
+    while not verified_presence(existing):existing=existing.parent
+    direct_directory_identity(existing)
+    parent.mkdir(parents=True,exist_ok=True)
+    target=direct_directory_identity(parent)
+    if target[0]!=expected[0]:raise ValueError('Mutarea folderului între volume nu este permisă')
+    ctx.check()
+    if direct_directory_identity(src)!=expected:raise ValueError('Folderul s-a schimbat')
+    _rename_directory_noreplace(src,dst)
+    if direct_directory_identity(dst)!=expected:raise ValueError('Identitate după redenumire neconcludentă')
+    return expected
+
+
+def _record_identity(path,kind):
+    if kind in FOLDER_KINDS:return direct_directory_identity(path)
+    if not Path(path).is_file():raise ValueError('Fișier indisponibil')
+    return identity(path)
+
+
 def _journal_lock(path):
     """Exclude other application processes during file/journal transactions."""
     lock=path.with_suffix(path.suffix+'.lock').open('a+b')
@@ -146,6 +210,40 @@ class Journal:
             self.db.commit(); raise
         return row
 
+    def move_directory(self,src,dst,ctx,kind='folder-rename',expected=None):
+        if kind not in FOLDER_KINDS:raise ValueError('Tip folder invalid')
+        src,dst=Path(src).absolute(),Path(dst).absolute()
+        before=direct_directory_identity(src)
+        if expected is not None and before!=expected:raise ValueError('Folderul s-a schimbat')
+        if verified_presence(dst):raise FileExistsError(dst)
+        ctx.check()
+        row=self.db.execute('INSERT INTO operations(kind,src,dst,before,state) VALUES(?,?,?,?,?)',
+                            (kind,str(src),str(dst),json.dumps(before),'planned')).lastrowid
+        self.db.commit()
+        try:
+            after=move_directory(src,dst,ctx,before)
+            self.db.execute("UPDATE operations SET state='confirmed',after=? WHERE id=?",(json.dumps(after),row))
+            self.db.commit()
+        except Exception as e:
+            self.db.execute("UPDATE operations SET state='uncertain',error=? WHERE id=?",(str(e),row));self.db.commit();raise
+        return row
+
+    def _guard_folder_undo(self,op,dst,ctx):
+        # If later operations refer to this renamed subtree, undo those first.
+        # Otherwise their recorded file paths would become stale. Scan only
+        # operations newer than the folder, in bounded pages, without decoding.
+        base=os.path.normcase(os.path.normpath(dst))
+        last=op
+        while True:
+            rows=self.db.execute("SELECT id,src,dst FROM operations WHERE id>? AND state IN ('confirmed','planned','undoing','uncertain') ORDER BY id LIMIT 256",(last,)).fetchall()
+            if not rows:return
+            for number,src,target in rows:
+                ctx.check();last=number
+                for path in (src,target):
+                    normalized=os.path.normcase(os.path.normpath(path))
+                    if normalized==base or normalized.startswith(base+os.sep):
+                        raise ValueError('Anulează mai întâi operațiunile ulterioare din acest folder.')
+
     def delete(self, src, root, ctx):
         src = Path(src)
         return self.move(src,Path(root)/'.media-toolkit-trash'/uuid.uuid4().hex/src.name,ctx,'delete')
@@ -153,15 +251,16 @@ class Journal:
     def undo(self, ctx, operation=None):
         clause = ' AND id=?' if operation is not None else ''
         args = (operation,) if operation is not None else ()
-        row = self.db.execute(f"SELECT id,src,dst,after FROM operations WHERE state='confirmed'{clause} ORDER BY id DESC LIMIT 1",args).fetchone()
+        row = self.db.execute(f"SELECT id,src,dst,after,kind FROM operations WHERE state='confirmed'{clause} ORDER BY id DESC LIMIT 1",args).fetchone()
         if row is None:
             return 'Nicio operațiune de anulat.'
-        op,src,dst,after = row
-        if occupied(src) or not occupied(dst) or identity(dst) != json.loads(after):
+        op,src,dst,after,kind = row
+        if occupied(src) or not occupied(dst) or _record_identity(dst,kind) != json.loads(after):
             raise ValueError('Conflict undo: fișierele s-au schimbat. Nu am suprascris nimic.')
+        if kind in FOLDER_KINDS:self._guard_folder_undo(op,dst,ctx)
         self.db.execute("UPDATE operations SET state='undoing' WHERE id=?",(op,)); self.db.commit()
         try:
-            move_file(dst,src,ctx,json.loads(after))
+            (move_directory if kind in FOLDER_KINDS else move_file)(dst,src,ctx,json.loads(after))
             self.db.execute("UPDATE operations SET state='undone' WHERE id=?",(op,)); self.db.commit()
         except Exception as e:
             self.db.execute("UPDATE operations SET state='uncertain',error=? WHERE id=?",(str(e),op)); self.db.commit(); raise
@@ -177,18 +276,18 @@ class Journal:
         counts={'confirmed':0,'aborted':0,'undone':0,'uncertain':0}
         last=0;done=0
         while True:
-            rows=self.db.execute("SELECT id,src,dst,before,after FROM operations WHERE id>?"
+            rows=self.db.execute("SELECT id,src,dst,before,after,kind FROM operations WHERE id>?"
                 " AND state IN ('planned','undoing','uncertain') ORDER BY id LIMIT 256",(last,)).fetchall()
             if not rows:break
-            for op,src,dst,before,after in rows:
+            for op,src,dst,before,after,kind in rows:
                 ctx.check();last=op
                 verdict='uncertain';error='Identitate sau prezență neconcludentă; verificare manuală.'
                 try:
                     src_exists=verified_presence(src);dst_exists=verified_presence(dst)
                     expected=json.loads(after if after is not None else before)
-                    if src_exists and not dst_exists and Path(src).is_file() and identity(src)==expected:
+                    if src_exists and not dst_exists and _record_identity(src,kind)==expected:
                         verdict='undone' if after is not None else 'aborted'
-                    elif dst_exists and not src_exists and Path(dst).is_file() and identity(dst)==expected:
+                    elif dst_exists and not src_exists and _record_identity(dst,kind)==expected:
                         verdict='confirmed'
                         if after is None:after=before
                     if verdict!='uncertain':error=None
@@ -205,7 +304,7 @@ class Journal:
         if not row or row[:3]!=(src,dst,before) or row[4]!='confirmed' or (kind is not None and row[5]!=kind):
             return False
         try:
-            return not verified_presence(src) and Path(dst).is_file() and identity(dst)==json.loads(row[3])
+            return not verified_presence(src) and _record_identity(dst,row[5])==json.loads(row[3])
         except (OSError,ValueError,TypeError):
             return False
 
