@@ -1,0 +1,35 @@
+# Media Toolkit — decizii și checkpoint
+
+Data: 2026-12-08. Ramură: main. Stadiu: **numai documentație**.
+
+## Decizii aprobate de proprietar
+| Nr. | Decizie |
+|---|---|
+| 1 | Rapid/Medie/Strict pentru Duplicate Video, toate includ clipuri cu lungimi diferite. |
+| 2 | B — toate exemplarele grupului sunt mutate în folderul de duplicate corespunzător. |
+| 3 | B — același exemplar maxim calitativ și cel mai lung primește _ab; celelalte încep de la _c. |
+| 4 | Detectează și transformările vizuale, crop, oglindire, rotație, watermark, tăiere, compresie/conversie; duplicate probabile. |
+| 5 | A — anulare persistentă pentru mutări, redenumiri, ștergeri, dacă nu îngreunează analiza; jurnal eficient. |
+| 6 | Media Sorter cu funcțiile suplimentare propuse, inclusiv prefetch/sesiuni/hotkeys; performanță bună pentru surse foarte mari este obligatorie. |
+| 7 | Video Converter: format/rezoluție/FPS/codec/calitate/mărime aproximativă și coadă; implicit calitate maximă fără upscale. |
+| 8 | File Analyzer: doar FPS suplimentar la format, rezoluție și durată; celelalte moduri sugerate sunt respinse. |
+| 9 | Thumbnail Fixer: remediere fără pierderi mai întâi, reconversie ulterior dacă necesară; Originale/Fixate/Corupte comun. |
+| 10 | C — intro automat pe secvențe comune, intro model și durată fixă; Video Cut la nivel de cadru. |
+| 11 | Frame Extractor: toate cadrele, interval și secțiune, PNG/JPG/WebP, rezoluția inițială, verificare spațiu. |
+| 12 | Video Repair: metode gratuite propuse de diagnostic și recuperare, fără suprascriere original. |
+| 13 | Video Enhance: filtre convenționale și AI local dacă hardware-ul permite; preview comparativ. |
+| 14 | Economic/Echilibrat/Maxim; Echilibrat implicit; un job intensiv activ simultan. |
+| 15 | A — un folder Corupte pentru fiecare folder sursă, comun tuturor modulelor și tipurilor media. |
+| 16 | A — aceleași 10 module pe Windows și Android, optimizate per platformă. |
+
+Decizii inițiale incluse în spec: meniu cu 10 module; redenumire VideoN/FotoN, calitate/durată și sufixe; mutarea automată a duplicatelor; sortare media prin taste/click; destinații specifice sursei; conversie 1 job și rezultatul mutat împreună cu originalul; sortare automată pe categorii; tăiere fină; cadre din clipuri chiar și corupte; repair/enhance gratuit și compatibil cu PC modest.
+
+## Checkpoint actual
+- Repository creat; inițial doar README.
+- Documentația v0.1 centralizează cerințele și cele 16 alegeri.
+- Hardware Windows de referință documentat: i7-870, 24 GB RAM, GeForce GT 420. Restul caracteristicilor trebuie verificate.
+- Nicio implementare, nicio dependență instalată, niciun test executat, nicio distribuție.
+- Deciziile rămase sunt enumerate în secțiunea 11 din spec; în special _b/_ab pentru fotografii, metricile de calitate, scanarea recursivă și detaliile UI/tehnologice. Convențiile propuse trebuie validate, nu tratate ca aprobări explicite.
+
+## Următorul pas
+Continuă numai documentarea, rafinând punctele deschise împreună cu proprietarul; stabilește compatibilitatea, arhitectura, testele și milestone-urile înainte de autorizarea implementării. Nu porni dezvoltarea pe baza acestui checkpoint fără confirmarea explicită a proprietarului.
