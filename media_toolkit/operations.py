@@ -6,6 +6,7 @@ from .catalog import Catalog
 from .engine import ffmpeg, probe, MediaError
 from .files import Journal, available, identity, publish_file
 from .converter import convert, convert_one
+from .video_cut import cut
 
 ENCODERS={
     'mp4':('libx264','aac','-crf','18'), 'mkv':('libx264','aac','-crf','18'),
@@ -38,21 +39,6 @@ def transform(src,dest,args,ctx,verify=True):
         if identity(src)!=before:raise MediaError('Sursa s-a schimbat; rezultatul nu a fost publicat')
         ctx.check(); publish_file(stage,dest)
     return dest
-
-
-def cut(src,destination,start,end,ctx,mode='keep'):
-    src=Path(src); meta=probe(src,ctx); duration=meta['duration']
-    if duration is None:raise MediaError('Durată necunoscută')
-    start,end=float(start),float(end)
-    if not 0<=start<end<=duration+.001:raise ValueError('Interval invalid')
-    dest=output_name(destination,src,'_Cut','mp4')
-    if mode=='keep':
-        args=['-ss',str(start),'-t',str(end-start),'-map','0:v:0','-map','0:a?',*encoding('mp4',ctx)]
-    else:
-        # Explicitly keep only the portions outside the selection. Audio graph requires
-        # detecting presence; removal mode remains unexposed pending frame/audio tests.
-        raise ValueError('Eliminarea intervalului este încă în dezvoltare')
-    return str(transform(src,dest,args,ctx))
 
 
 def frames(src,destination,image_format,interval,ctx,start=None,end=None):

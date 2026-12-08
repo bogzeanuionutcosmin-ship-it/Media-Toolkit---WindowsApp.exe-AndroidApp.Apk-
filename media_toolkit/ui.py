@@ -13,7 +13,8 @@ from .sorter import SortSession
 from .playback import play_preview, latest, ScopedPreview, PrefetchCancelled
 from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates, resume_duplicate_plan
-from .operations import convert, cut, frames, remux_candidate, enhance, ENCODERS, FILTERS
+from .operations import convert, frames, remux_candidate, enhance, FILTERS
+from .video_cut import make_index, preview_frame, cut_indexed, auto_trim, frame_ranges
 from .converter import FORMATS, QUALITY, Options
 
 MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Photo','Identificare fotografii duplicate'),
@@ -69,6 +70,7 @@ class App(tk.Tk):
     def open_module(self,name):
         if name=='File Analyzer': self.analyzer()
         elif name=='Media Sorter': self.sorter()
+        elif name=='Video Cut': self.cut_screen()
         elif name in ('Duplicate Video','Duplicate Photo'): self.duplicate(name)
         else: self.transform_screen(name)
 
@@ -318,6 +320,117 @@ class App(tk.Tk):
             self.submit('Duplicate · plan salvat',lambda ctx:resume_duplicate_plan(Path(p),self.state_dir,ctx))
         ttk.Button(self.body,text='Aplică / reia plan salvat',command=resume).pack(anchor='w',pady=4)
 
+    def cut_screen(self):
+        self.clear();token=self.sort_token
+        ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
+        ttk.Label(self.body,text='Video Cut',style='Title.TLabel').pack(anchor='w')
+        source=tk.StringVar();dest=tk.StringVar(value=str(Path.home()/'Desktop'/'Media Toolkit Results'))
+        self.path_field('Fișier sursă sau folder pentru tăiere automată',source,allow_folder=True)
+        self.path_field('Destinație',dest,True)
+        split=ttk.Frame(self.body);split.pack(fill='both',expand=True)
+        left=ttk.Frame(split);left.pack(side='left',fill='both',expand=True)
+        controls=ttk.Frame(split,padding=(8,0));controls.pack(side='right',fill='y')
+        img=ttk.Label(left,text='Încarcă indexul de cadre pentru previzualizare');img.pack(fill='both',expand=True)
+        caption=tk.StringVar(value='Cadre indexate pe disc');ttk.Label(left,textvariable=caption,wraplength=390).pack()
+        current={'index':None,'frame':0,'busy':False,'image':None}
+        replies=Queue(maxsize=1)
+        position=tk.StringVar(value='0');start=tk.StringVar(value='0');end=tk.StringVar(value='1')
+        mode=tk.StringVar(value='Păstrează intervalul')
+        head=tk.StringVar(value='0');tail=tk.StringVar(value='0')
+        def enqueue(title,work):
+            if current['busy']:return False
+            current['busy']=True
+            def action(ctx):
+                try:
+                    value=work(ctx);latest(replies,('ok',value))
+                    return 'Previzualizare / tăiere finalizată.'
+                except Exception as e:
+                    latest(replies,('error',str(e)));raise
+            if not self.submit(title,action):current['busy']=False;return False
+            return True
+        def display(index,n,data):
+            current.update(index=index,frame=n)
+            position.set(str(n))
+            photo=tk.PhotoImage(data=data,format='PPM',master=self)
+            current['image']=photo;img.configure(image=photo,text='')
+            caption.set(f'Cadru {n} / {index.count-1} · {index.seconds(n):.3f}s · durată {index.duration:.3f}s')
+        def receive():
+            if token!=self.sort_token:return
+            try:
+                status,value=replies.get_nowait();current['busy']=False
+                if status=='error':caption.set(value)
+                elif isinstance(value,tuple):
+                    index,n,data,loaded=value
+                    if str(index.source)==str(Path(source.get().strip()).absolute()):
+                        display(index,n,data)
+                        if loaded:start.set('0');end.set(str(index.count))
+                else:caption.set(value)
+            except Empty:pass
+            self.after(80,receive)
+        def load():
+            name=source.get().strip()
+            if not name:return
+            def work(ctx):
+                index=make_index(Path(name),ctx,self.state_dir)
+                try:return index,0,preview_frame(index,0,ctx),True
+                except BaseException:index.close();raise
+            enqueue('Indexare Video Cut',work)
+        def selected():
+            index=current['index']
+            if index is None or str(index.source)!=str(Path(source.get().strip()).absolute()):
+                raise ValueError('Încarcă indexul fișierului sursă')
+            return index
+        def seek(step=None):
+            try:
+                index=selected()
+                n=int(position.get()) if step is None else min(index.count-1,max(0,current['frame']+step))
+                if not 0<=n<index.count:raise ValueError('Cadru în afara clipului')
+                enqueue('Previzualizare cadru',lambda ctx:(index,n,preview_frame(index,n,ctx),False))
+            except ValueError as e:caption.set(str(e))
+        def mark(var,offset=0):
+            if current['busy']:return
+            try:selected();var.set(str(current['frame']+offset))
+            except ValueError as e:caption.set(str(e))
+        def line(label,var):
+            row=ttk.Frame(controls);row.pack(fill='x',pady=1)
+            ttk.Label(row,text=label).pack(side='left')
+            ttk.Entry(row,textvariable=var,width=9).pack(side='right')
+        ttk.Button(controls,text='Încarcă / indexează',command=load).pack(fill='x')
+        nav=ttk.Frame(controls);nav.pack(fill='x')
+        ttk.Button(nav,text='◀',width=3,command=lambda:seek(-1)).pack(side='left')
+        ttk.Entry(nav,textvariable=position,width=9).pack(side='left',fill='x',expand=True)
+        ttk.Button(nav,text='Mergi',command=seek,width=5).pack(side='left')
+        ttk.Button(nav,text='▶',width=3,command=lambda:seek(1)).pack(side='left')
+        line('Primul cadru',start);line('Limită exclusivă',end)
+        marks=ttk.Frame(controls);marks.pack(fill='x')
+        ttk.Button(marks,text='Marchează start',command=lambda:mark(start)).pack(side='left',expand=True,fill='x')
+        ttk.Button(marks,text='Marchează final',command=lambda:mark(end,1)).pack(side='left',expand=True,fill='x')
+        ttk.Combobox(controls,textvariable=mode,state='readonly',values=('Păstrează intervalul','Elimină intervalul')).pack(fill='x',pady=2)
+        def manual():
+            try:
+                index=selected();a,b=int(start.get()),int(end.get());m='keep' if mode.get().startswith('Păstrează') else 'remove'
+                frame_ranges(index,a,b,m)
+                directory=dest.get().strip()
+                if not directory:raise ValueError('Alege destinația')
+                enqueue('Video Cut',lambda ctx:str(cut_indexed(index,directory,a,b,ctx,m)))
+            except ValueError as e:caption.set(str(e))
+        ttk.Button(controls,text='Taie intervalul',command=manual).pack(fill='x')
+        ttk.Separator(controls).pack(fill='x',pady=3)
+        ttk.Label(controls,text='Tăiere automată (fișier/folder)').pack(anchor='w')
+        line('Elimină început (s)',head);line('Elimină sfârșit (s)',tail)
+        def automatic():
+            try:
+                a,b=float(head.get()),float(tail.get());name=source.get().strip();directory=dest.get().strip()
+                if not name or not directory:raise ValueError('Alege sursa și destinația')
+                enqueue('Tăiere automată',lambda ctx:auto_trim(name,directory,a,b,ctx,self.state_dir))
+            except ValueError as e:caption.set(str(e))
+        ttk.Button(controls,text='Taie automat',command=automatic).pack(fill='x')
+        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRezultat MP4 recodat; original intact.\nIntro automat: în dezvoltare.',wraplength=240).pack(anchor='w',pady=2)
+        def invalidate(*_):
+            current.update(index=None,image=None);img.configure(image='',text='Încarcă indexul nou')
+        source.trace_add('write',invalidate)
+        self.after(80,receive)
+
     def transform_screen(self,name):
         self.clear();ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
         ttk.Label(self.body,text=name,style='Title.TLabel').pack(anchor='w')
@@ -353,11 +466,10 @@ class App(tk.Tk):
                 if fields['audio'].get() not in aa:fields['audio'].set('Auto')
             fields['format'].trace_add('write',refresh_codecs)
             ttk.Checkbutton(self.body,text='Permite upscale numai dacă ai ales înălțimea',variable=upscale).pack(anchor='w')
-        elif name=='Video Cut':option('start','Început (secunde)',default='0');option('end','Sfârșit (secunde)')
         elif name=='Frame Extractor':
             option('format','Format cadre',('png','jpg','webp'),'png');option('interval','Interval secunde (gol=toate)');option('start','Început opțional');option('end','Sfârșit opțional')
         elif name=='Video Enhance':option('filter','Filtru',tuple(FILTERS),'Claritate');option('preview','Mod',('Preview 5 secunde','Clip complet'),'Preview 5 secunde')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Video Cut':'Păstrarea unui interval în secunde; editarea cadru cu cadru și eliminarea intro-urilor nu sunt încă disponibile.', 'Frame Extractor':'Extrage cadre disponibile; rezultatul parțial poate rămâne pe disc la eroare. Estimarea exactă a spațiului este în dezvoltare.', 'Thumbnail Fixer':'Remux manual fără recomprimare; nu verifică încă miniaturile Explorer.', 'Video Repair':'Remux candidat, nu confirmă reparare completă.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Frame Extractor':'Extrage cadre disponibile; rezultatul parțial poate rămâne pe disc la eroare. Estimarea exactă a spațiului este în dezvoltare.', 'Thumbnail Fixer':'Remux manual fără recomprimare; nu verifică încă miniaturile Explorer.', 'Video Repair':'Remux candidat, nu confirmă reparare completă.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
         ttk.Label(self.body,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}
@@ -369,8 +481,6 @@ class App(tk.Tk):
                     if not messagebox.askyesno('Conversie','După conversie, originalul se mută în destinație. Continui?'):return
                     settings=Options(num('scale',int),num('fps'),opts['video'],opts['audio'],opts['quality'],num('size'),upscale.get())
                     action=lambda ctx:convert(src,out,opts['format'],ctx,self.state_dir,options=settings)
-                elif name=='Video Cut':
-                    start,end=num('start'),num('end');action=lambda ctx:cut(src,out,start,end,ctx)
                 elif name=='Frame Extractor':
                     interval,start,end=num('interval'),num('start'),num('end');action=lambda ctx:frames(src,out,opts['format'],interval,ctx,start,end)
                 elif name=='Video Enhance':action=lambda ctx:enhance(src,out,opts['filter'],ctx,opts['preview']=='Preview 5 secunde')
