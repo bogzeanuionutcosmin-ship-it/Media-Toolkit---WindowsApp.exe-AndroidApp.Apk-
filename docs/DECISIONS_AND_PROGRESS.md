@@ -47,3 +47,6 @@ Media Sorter initial flow and persisted per-source session are available in sour
 
 ### Windows checkpoint — milestone 4
 First native Windows CI found an NTFS identifier overflow; corrected losslessly and added a regression. Local 16/16 pass; native CI re-run required. A synthetic inventory benchmark covered 25,000 files with bounded Python allocation. No claims of actual user-PC speed or full visual analysis. See [Windows implementation](WINDOWS_IMPLEMENTATION.md).
+
+### Windows checkpoint — milestone 5
+Native Windows workflow 47990199628 succeeded and retained a development EXE for corrected checkpoint 25976b2. Subsequent visual candidate prototype (read-only, all three depth choices) and local media fixtures are in progress. 18 Linux tests passed, native UI smoke added; CI revalidation needed on the new HEAD. No release. Follow-up: integrate accurate automatic probable matching, quality/renaming, full media features, real-PC testing and package dependencies.

@@ -53,7 +53,7 @@ def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024, guard=None
 
 
 def probe(path, ctx):
-    raw=run_tool('ffprobe',['-v','error','-select_streams','v:0','-show_entries','stream=width,height,avg_frame_rate,codec_name,duration:format=format_name,duration','-of','json','-i',str(Path(path).absolute())],ctx,timeout=30)
+    raw=run_tool('ffprobe',['-v','error','-protocol_whitelist','file,pipe','-select_streams','v:0','-show_entries','stream=width,height,avg_frame_rate,codec_name,duration:format=format_name,duration','-of','json','-i',str(Path(path).absolute())],ctx,timeout=30)
     data=json.loads(raw); streams=data.get('streams',[])
     if not streams: raise MediaError('Niciun flux vizual detectat')
     s=streams[0]; f=data.get('format',{})
@@ -67,4 +67,4 @@ def probe(path, ctx):
 
 
 def ffmpeg(args,ctx,timeout=None,guard=None):
-    return run_tool('ffmpeg',['-hide_banner','-nostdin','-v','error','-n','-threads',str(ctx.profile.threads),'-filter_threads',str(ctx.profile.threads),'-filter_complex_threads',str(ctx.profile.threads),*args],ctx,timeout,guard=guard)
+    return run_tool('ffmpeg',['-hide_banner','-nostdin','-v','error','-n','-protocol_whitelist','file,pipe','-threads',str(ctx.profile.threads),'-filter_threads',str(ctx.profile.threads),'-filter_complex_threads',str(ctx.profile.threads),*args],ctx,timeout,guard=guard)

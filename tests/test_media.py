@@ -29,6 +29,21 @@ class Media(unittest.TestCase):
         dest=Path(cut(self.clip,self.out,.2,.7,context()));self.assertTrue(self.clip.exists());self.assertAlmostEqual(probe(dest,context())['duration'],.5,delta=.1)
     def test_extract_frames(self):
         result=frames(self.clip,self.out,'png',None,context());self.assertIn('20 cadre',result);self.assertEqual(len(list((self.out/'demo').glob('*.png'))),20)
+    def test_visual_duplicate_report_real_video(self):
+        from media_toolkit.similarity import scan_visual
+        second=self.src/'reencoded.mkv'
+        ffmpeg(['-i',self.clip,'-vf','scale=96:72','-c:v','libx264','-threads','1',second],context())
+        unrelated=self.src/'different.mp4'
+        ffmpeg(['-f','lavfi','-i','smptebars=size=128x96:rate=20','-t','1','-c:v','libx264','-threads','1',unrelated],context())
+        result=scan_visual(self.src,self.state,'video','Medie',False,context())
+        self.assertIn('1 candidați',result);self.assertTrue(self.clip.exists());self.assertTrue(second.exists());self.assertTrue(unrelated.exists())
+    def test_visual_duplicate_report_real_photo(self):
+        from media_toolkit.similarity import scan_visual
+        a=self.src/'frame.png';b=self.src/'resized.jpg'
+        ffmpeg(['-i',self.clip,'-frames:v','1',a],context())
+        ffmpeg(['-i',a,'-vf','scale=96:72','-frames:v','1',b],context())
+        result=scan_visual(self.src,self.state,'photo','Rapid',False,context())
+        self.assertIn('1 candidați',result);self.assertTrue(a.exists());self.assertTrue(b.exists())
     def test_sorter_preview_real_video(self):
         from media_toolkit.sorter import SortSession
         with SortSession(self.state,self.src) as sess:
