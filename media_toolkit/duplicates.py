@@ -1,6 +1,7 @@
 """Exact duplicate stage. Probable matching is a separate, not-yet-complete gate."""
 from pathlib import Path
 import re
+import os
 from .catalog import Catalog
 from .files import Journal, digest, identity, available, route_empty_media
 
@@ -12,18 +13,31 @@ def letters(index):
     return result
 
 
+def existing_number(index, root, prefix, ctx):
+    number=0
+    rx=re.compile(rf'^{prefix}(\d+)(?:_|\.|$)',re.IGNORECASE)
+    def consider(name):
+        nonlocal number
+        hit=rx.match(name)
+        if hit:
+            number=max(number,int(hit.group(1)))
+    for (path,) in index.db.execute('SELECT path FROM media'):
+        ctx.check();consider(Path(path).name)
+    for folder in (root,root/'Duplicate exacte',root/'Duplicate probabile',root/'Corupte'):
+        if folder.is_dir() and not folder.is_symlink() and not (hasattr(os.path,'isjunction') and os.path.isjunction(folder)):
+            with os.scandir(folder) as stream:
+                for entry in stream:
+                    ctx.check();consider(entry.name)
+    return number
+
+
 def exact_duplicates(root,state,kind,recursive,ctx):
     root=Path(root).absolute(); prefix='Video' if kind=='video' else 'Foto'
     matches=groups=failed=corrupt=0
     destination=root/'Duplicate exacte'
-    number=0
-    if destination.is_dir():
-        for p in destination.iterdir():
-            ctx.check()
-            m=re.match(rf'^{prefix}(\d+)_',p.name,re.IGNORECASE)
-            if m:number=max(number,int(m.group(1)))
     with Catalog(state) as index,Journal(state/'journal.sqlite3') as journal:
         total=index.scan(root,ctx,recursive,kind)
+        number=existing_number(index,root,prefix,ctx)
         # Only sizes appearing more than once can contain identical byte streams.
         index.db.execute('CREATE TEMP TABLE candidates AS SELECT size FROM media GROUP BY size HAVING COUNT(*)>1')
         index.db.execute('CREATE INDEX temp.candidate_size ON candidates(size)')
@@ -64,6 +78,7 @@ def exact_duplicates(root,state,kind,recursive,ctx):
                 ctx.check(); _,path,mtime,ext,dev,inode=row
                 try:
                     src=Path(path); expected=[int(dev),int(inode),size,mtime]
+                    if letters(k)=='ab':k+=1
                     name=f'{prefix}{number}_{letters(k)}{ext}'; dest=available(destination/name)
                     journal.move(src,dest,ctx,expected=expected); matches+=1; k+=1
                 except (OSError,ValueError):failed+=1

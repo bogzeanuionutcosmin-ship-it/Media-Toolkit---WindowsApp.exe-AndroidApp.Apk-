@@ -11,6 +11,7 @@ from .files import Journal
 from .sorter import SortSession
 from .similarity import scan_visual
 from .duplicates import exact_duplicates
+from .duplicate_plan import full_duplicates
 from .operations import convert, cut, frames, remux_candidate, enhance, ENCODERS, FILTERS
 
 MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Photo','Identificare fotografii duplicate'),
@@ -164,7 +165,7 @@ class App(tk.Tk):
         source=tk.StringVar(); recursive=tk.BooleanVar(value=False); depth=tk.StringVar(value='Medie')
         self.path_field('Folder sursă',source,True)
         ttk.Checkbutton(self.body,text='Include subfolderele (opțional)',variable=recursive).pack(anchor='w')
-        ttk.Label(self.body,text='Identificare exactă SHA-256 cu mutare. Analiză vizuală preliminară Rapid/Medie/Strict: raport de candidați fără mutare până la validarea preciziei. Numerotarea unicelor și clasificarea corupției urmează.',wraplength=620).pack(anchor='w',pady=10)
+        ttk.Label(self.body,text='Analiză completă: SHA-256, verificare vizuală conservatoare, numerotare și mutare cu Undo. Candidații ambigui rămân pe loc. Funcție în validare; începe cu o copie de test.',wraplength=620).pack(anchor='w',pady=10)
         def begin():
             src=source.get().strip(); rec=recursive.get(); kind='video' if name=='Duplicate Video' else 'photo'
             if not src: messagebox.showwarning('Media Toolkit','Alege sursa.');return
@@ -172,6 +173,12 @@ class App(tk.Tk):
             self.submit(name,lambda ctx:exact_duplicates(Path(src),self.state_dir,kind,rec,ctx))
         ttk.Button(self.body,text='Caută duplicate exacte',command=begin).pack(anchor='w')
         ttk.Combobox(self.body,textvariable=depth,state='readonly',values=('Rapid','Medie','Strict')).pack(anchor='w',pady=6)
+        def full():
+            src=source.get().strip();rec=recursive.get();level=depth.get();kind='video' if name=='Duplicate Video' else 'photo'
+            if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
+            if not messagebox.askyesno('Analiză completă','Analizează, redenumește și mută automat toate exemplarele grupurilor confirmate? Originalele sunt păstrate, iar mutările au Undo.'):return
+            self.submit(name+' · analiză completă',lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx))
+        ttk.Button(self.body,text='Analiză completă + mutare',command=full).pack(anchor='w',pady=4)
         def visual():
             src=source.get().strip();rec=recursive.get();level=depth.get();kind='video' if name=='Duplicate Video' else 'photo'
             if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
