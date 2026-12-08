@@ -1,11 +1,14 @@
 """Lightweight Tk interface. Only the worker touches large folders or media tools."""
 from pathlib import Path
 import os
+import base64
+from queue import Queue, Empty, Full
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from .jobs import Worker
 from .modules import analyze
 from .files import Journal
+from .sorter import SortSession
 from .duplicates import exact_duplicates
 from .operations import convert, cut, frames, remux_candidate, enhance, ENCODERS, FILTERS
 
@@ -23,7 +26,7 @@ def state_dir():
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Media Toolkit — Windows development'); self.geometry('850x580'); self.minsize(680,480)
-        self.worker=Worker(); self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
+        self.worker=Worker(); self.sort_updates=Queue(maxsize=1); self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
         self.profile=tk.StringVar(value='Echilibrat'); self.working=tk.StringVar(value='Pregătit'); self.detail=tk.StringVar()
         self.style=ttk.Style(self)
         if 'clam' in self.style.theme_names(): self.style.theme_use('clam')
@@ -42,6 +45,9 @@ class App(tk.Tk):
         self.home(); self.after(150,self.poll)
 
     def clear(self):
+        self.sort_token+=1
+        for key in self.sort_keys:self.unbind(key)
+        self.sort_keys.clear()
         for child in self.body.winfo_children(): child.destroy()
 
     def home(self):
@@ -49,12 +55,12 @@ class App(tk.Tk):
         for i,(name,desc) in enumerate(MODULES):
             box=ttk.Frame(self.body,padding=7,relief='ridge'); box.grid(row=1+i//2,column=i%2,sticky='nsew',padx=4,pady=4)
             ttk.Button(box,text=name,command=lambda n=name:self.open_module(n)).pack(fill='x')
-            ttk.Label(box,text=desc+' · preliminar' if name!='Media Sorter' else desc+' · în dezvoltare').pack(anchor='w',pady=3)
+            ttk.Label(box,text=desc+' · preliminar').pack(anchor='w',pady=3)
         self.body.columnconfigure(0,weight=1); self.body.columnconfigure(1,weight=1)
 
     def open_module(self,name):
         if name=='File Analyzer': self.analyzer()
-        elif name=='Media Sorter': self.unavailable(name)
+        elif name=='Media Sorter': self.sorter()
         elif name in ('Duplicate Video','Duplicate Photo'): self.duplicate(name)
         else: self.transform_screen(name)
 
@@ -67,6 +73,89 @@ class App(tk.Tk):
             if value:var.set(value)
         ttk.Button(row,text='Folder…' if folder else 'Fișier…',command=lambda:pick(folder)).pack(side='right')
         if allow_folder and not folder:ttk.Button(row,text='Folder…',command=lambda:pick(True)).pack(side='right')
+
+    def sorter(self):
+        self.clear();token=self.sort_token
+        ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
+        source=tk.StringVar();self.path_field('Folder sursă',source,True)
+        split=ttk.Frame(self.body);split.pack(fill='both',expand=True)
+        left=ttk.Frame(split,padding=4);left.pack(side='left',fill='both',expand=True)
+        right=ttk.Frame(split,padding=4);right.pack(side='right',fill='both',expand=True)
+        image=ttk.Label(left,text='Alege folderul');image.pack(fill='both',expand=True)
+        caption=tk.StringVar();ttk.Label(left,textvariable=caption,wraplength=390).pack()
+        targets=ttk.Frame(right);targets.pack(fill='both',expand=True)
+        key=tk.StringVar();folder=tk.StringVar()
+        ttk.Label(right,text='Tastă (literă/cifră) și nume subfolder').pack(anchor='w')
+        ttk.Entry(right,textvariable=key,width=5).pack(anchor='w');ttk.Entry(right,textvariable=folder).pack(fill='x')
+        current={'root':None,'id':None,'busy':False,'image':None,'keys':set()}
+        def enqueue(action,root=None,token_override=None):
+            if current['busy']:return
+            root=root or current['root']
+            if not root:return
+            current['busy']=True
+            def job(ctx):
+                try:
+                    with SortSession(self.state_dir,root) as session:
+                        session.load(ctx)
+                        if action:action(session,ctx)
+                        payload=session.preview(ctx)
+                except Exception as e:
+                    payload={'error':str(e),'row':None,'destinations':[],'total':0,'done':0,'image':None}
+                try:self.sort_updates.get_nowait()
+                except Empty:pass
+                self.sort_updates.put_nowait((token,payload))
+                return payload['error'] or 'Preview pregătit'
+            if not self.submit('Media Sorter',job):current['busy']=False
+        def load():
+            if current['busy'] or not source.get().strip():return
+            current['root']=Path(source.get().strip());current['id']=None; enqueue(None)
+        def move(action):
+            if current['busy'] or current['id'] is None:return
+            if action=='x' and not messagebox.askyesno('Ștergere recuperabilă','Mută fișierul în carantină?'):return
+            item=current['id'];enqueue(lambda session,ctx:session.apply(item,action,ctx))
+        def add(create):
+            root=current['root'];k=key.get().strip();name=folder.get().strip()
+            if not root or current['busy']:return
+            if create:
+                if not name or Path(name).name!=name or name in ('.','..'):messagebox.showwarning('Folder','Introdu un nume simplu.');return
+                p=root/name
+            else:
+                selected=filedialog.askdirectory(parent=self)
+                if not selected:return
+                p=Path(selected)
+            enqueue(lambda session,ctx:session.add_destination(k,p,create))
+        ttk.Button(right,text='Creează folder',command=lambda:add(True)).pack(fill='x')
+        ttk.Button(right,text='Alege folder existent',command=lambda:add(False)).pack(fill='x')
+        controls=ttk.Frame(right);controls.pack(fill='x',pady=4)
+        ttk.Button(controls,text='Skip (S)',command=lambda:move('s')).pack(side='left')
+        ttk.Button(controls,text='Delete (X)',command=lambda:move('x')).pack(side='left')
+        ttk.Button(controls,text='Undo (Z)',command=lambda:enqueue(lambda session,ctx:session.undo(ctx))).pack(side='left')
+        ttk.Button(right,text='Încarcă / reia sursa',command=load).pack(fill='x')
+        ttk.Label(right,text='Preview cadru static. Player, zoom, prefetch, editare foldere și recuperarea completă a sesiunii rămân de finalizat.',wraplength=320).pack(anchor='w')
+        def keypress(event):
+            if isinstance(event.widget,(ttk.Entry,tk.Entry)):return
+            k=event.char.lower()
+            if k=='z':enqueue(lambda session,ctx:session.undo(ctx))
+            elif k in current['keys'] or k in ('s','x'):move(k)
+        self.bind('<KeyPress>',keypress);self.sort_keys.append('<KeyPress>')
+        def consume():
+            if token!=self.sort_token:return
+            try:
+                t,payload=self.sort_updates.get_nowait()
+                if t==token:
+                    current['busy']=False;row=payload['row'];current['id']=row[0] if row else None
+                    caption.set((Path(row[1]).name if row else 'Fără fișier disponibil')+f" · {payload['done']}/{payload['total']} · "+payload['error'])
+                    if payload['image']:
+                        try:current['image']=tk.PhotoImage(data=base64.b64encode(payload['image']));image.configure(image=current['image'],text='')
+                        except tk.TclError:image.configure(image='',text='Preview indisponibil')
+                    else:image.configure(image='',text='Preview indisponibil')
+                    for child in targets.winfo_children():child.destroy()
+                    current['keys']={k for k,p in payload['destinations']}
+                    for k,p in payload['destinations']:
+                        ttk.Button(targets,text=f'{k.upper()} · {Path(p).name}',command=lambda key=k:move(key)).pack(fill='x',pady=2)
+            except Empty:pass
+            self.after(150,consume)
+        consume()
 
     def duplicate(self,name):
         self.clear(); ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
@@ -147,8 +236,8 @@ class App(tk.Tk):
         ttk.Button(self.body,text='Pornește analiza',command=start).pack(anchor='w',pady=8)
 
     def submit(self,name,action):
-        try: self.worker.submit(name,action,self.profile.get())
-        except RuntimeError as e: messagebox.showerror('Media Toolkit',str(e))
+        try: self.worker.submit(name,action,self.profile.get());return True
+        except RuntimeError as e: messagebox.showerror('Media Toolkit',str(e));return False
 
     def undo(self):
         def action(ctx):

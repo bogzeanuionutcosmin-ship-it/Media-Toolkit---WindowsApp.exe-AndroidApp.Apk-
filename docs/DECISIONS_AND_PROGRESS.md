@@ -41,3 +41,6 @@ Proprietarul a autorizat implementarea Windows mai întâi, până la finalizare
 ### Windows checkpoint — milestone 2
 
 13 local automated tests passed (including genuine FFmpeg media operations). Core UI and preliminary modules exist; see [Windows checkpoint](WINDOWS_IMPLEMENTATION.md) for all limitations. Next: Windows CI, actual visual duplicate matching and quality rules, full Media Sorter, remaining module options, tested recovery and performance. Do not start Android until Windows completion. No release yet.
+
+### Windows checkpoint — milestone 3
+Media Sorter initial flow and persisted per-source session are available in source. 15 local tests passed. All ten modules now have at least a preliminary interface with explicit outstanding functionality; do not confuse that with fulfillment of the specification. Next priority: visual duplicate analysis and large-folder benchmarks, full Windows GUI validation, remaining media features. Android still deferred.

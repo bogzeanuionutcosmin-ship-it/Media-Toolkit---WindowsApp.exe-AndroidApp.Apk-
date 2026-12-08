@@ -29,6 +29,10 @@ class Media(unittest.TestCase):
         dest=Path(cut(self.clip,self.out,.2,.7,context()));self.assertTrue(self.clip.exists());self.assertAlmostEqual(probe(dest,context())['duration'],.5,delta=.1)
     def test_extract_frames(self):
         result=frames(self.clip,self.out,'png',None,context());self.assertIn('20 cadre',result);self.assertEqual(len(list((self.out/'demo').glob('*.png'))),20)
+    def test_sorter_preview_real_video(self):
+        from media_toolkit.sorter import SortSession
+        with SortSession(self.state,self.src) as sess:
+            sess.load(context());payload=sess.preview(context());self.assertEqual(payload['error'],'');self.assertTrue(payload['image'].startswith(b'\x89PNG'));self.assertEqual(payload['total'],1)
     def test_remux_and_enhance(self):
         self.assertIn('Candidat',remux_candidate(self.clip,self.out,context()));self.assertTrue(self.clip.exists());self.assertTrue((self.out/'demo_Fixed.mp4').is_file())
         p=Path(enhance(self.clip,self.out,'Claritate',context(),True));self.assertEqual(probe(p,context())['width'],128)

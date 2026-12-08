@@ -74,3 +74,16 @@ class Core(unittest.TestCase):
         finally:w.close()
 
 if __name__=='__main__': unittest.main()
+
+class Sorter(unittest.TestCase):
+    def test_persistent_session_and_keyboard_destination(self):
+        from media_toolkit.sorter import SortSession
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'source';root.mkdir();state=Path(tmp)/'state';(root/'one.jpg').write_bytes(b'photo');(root/'two.mp4').write_bytes(b'video')
+            with SortSession(state,root) as sess:
+                sess.load(context());sess.add_destination('a',root/'chosen',True);item=sess.current();sess.apply(item[0],'a',context());self.assertEqual(sess.totals(),(2,1))
+            with SortSession(state,root) as sess:
+                sess.load(context());self.assertEqual(sess.totals(),(2,1));self.assertEqual(sess.destinations(),[('a',str(root/'chosen'))]);sess.undo(context());self.assertEqual(sess.totals(),(2,0));self.assertTrue(Path(item[1]).is_file())
+            other=Path(tmp)/'other';other.mkdir()
+            with SortSession(state,other) as sess:
+                sess.load(context());self.assertEqual(sess.destinations(),[])
