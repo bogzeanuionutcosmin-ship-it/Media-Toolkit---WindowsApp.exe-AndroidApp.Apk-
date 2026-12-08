@@ -216,6 +216,14 @@ class SortSession(FolderActions):
                 self._change_state(item,'pending')
             else:self._change_state(item,'pending')
 
+    def preview_exact(self,cache,item_id,expected,position,ctx,*,number=None,step=0):
+        row=self.current()
+        if not row or row[0]!=item_id or row[2]!='video':
+            raise ValueError('Selecția video s-a schimbat; reîncarcă preview')
+        data=cache.render(row[1],expected,position,ctx,number=number,step=step)
+        total,done=self.totals()
+        return dict(data,row=row,error='',total=total,done=done,destinations=self.destinations(),shortcuts=self.shortcuts())
+
     def preview(self,ctx,seconds=0.,zoom=1.,metadata=None,*,row=None,cached=None):
         row=self.current() if row is None else row
         if row and cached and cached.get('row')==row and seconds==0 and zoom==1 and cached.get('image') and not cached.get('error'):

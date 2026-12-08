@@ -90,6 +90,44 @@ def play_preview(path,expected,start,ctx,stop,emit):
             p.stdout.close()
 
 
+def play_audio_video(path,expected,start,ctx,stop):
+    """Optional independent FFplay window, synchronized A/V by FFplay.
+
+    Position in the Tk preview is not updated from FFplay. The process lives
+    on the same serial worker and is stopped/waited before any subsequent move.
+    """
+    from time import sleep
+    path=Path(path).absolute();start=float(start)
+    if not math.isfinite(start) or start<0:raise ValueError('Poziție invalidă')
+    if stop.is_set():return
+    ctx.check()
+    if identity(path)!=expected:raise ValueError('Fișier schimbat; reîncarcă preview')
+    try:tool=find_tool('ffplay')
+    except MediaError as e:raise MediaError('FFplay opțional lipsește; redarea silențioasă rămâne disponibilă') from e
+    args=[tool,'-hide_banner','-loglevel','error','-nostats','-autoexit','-framedrop','-sync','audio',
+          '-protocol_whitelist','file,pipe','-threads',str(ctx.profile.threads),'-filter_threads','1',
+          '-x','640','-y','480','-window_title','Media Toolkit - preview audio/video','-sn',
+          '-ss',f'{start:.6f}','-i',str(path)]
+    flags=subprocess.CREATE_NO_WINDOW|subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name=='nt' else 0
+    with tempfile.TemporaryFile() as errors:
+        p=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=errors,creationflags=flags)
+        last=monotonic()
+        try:
+            while p.poll() is None and not stop.is_set():
+                ctx.check();now=monotonic()
+                if now-last>=1:
+                    if identity(path)!=expected:raise MediaError('Fișier schimbat în timpul redării')
+                    last=now
+                if os.fstat(errors.fileno()).st_size>256*1024:raise MediaError('Prea multe erori de redare')
+                sleep(.08)
+            if not stop.is_set():
+                ctx.check()
+                if p.returncode or os.fstat(errors.fileno()).st_size:
+                    errors.seek(0,2);size=errors.tell();errors.seek(max(0,size-2048))
+                    raise MediaError(errors.read(2048).decode('utf-8','replace') or 'FFplay a eșuat')
+        finally:stop_process(p)
+
+
 class PrefetchCancelled(Cancelled):
     pass
 

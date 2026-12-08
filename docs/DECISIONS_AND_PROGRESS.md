@@ -101,3 +101,6 @@ Milestone 18 fix hosted 48015340847 passed 124/124 and dev EXE. Video Converter 
 
 ### Windows checkpoint — milestone 20
 Media Sorter gains persistent per-source configurable action shortcuts, collision-safe reassignment/restore, incremental inventory refresh with atomic counts and no replay of processed paths, and initial source-access validation. Six focused tests and 40 combined passed locally. Milestone 19 full local 132 passed / 3 native skips; native run pending. See [milestone 20](WINDOWS_IMPLEMENTATION.md). Windows-only.
+
+### Windows checkpoint — milestone 21
+Milestone 20 hosted 48016464622 passed 141/141 and dev EXE. Sorter now exposes optional exact PTS-based frame navigation with one temporary disk index and scoped retirement; FFplay provides optional synchronized audio/video in a separate window, stopped before sort mutations. Six focused local tests passed; actual audio hardware, full/native regression and packaging remain required. See [milestone 21](WINDOWS_IMPLEMENTATION.md).
