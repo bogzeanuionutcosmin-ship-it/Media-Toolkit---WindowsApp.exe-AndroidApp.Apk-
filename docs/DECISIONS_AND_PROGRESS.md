@@ -107,3 +107,6 @@ Milestone 20 hosted 48016464622 passed 141/141 and dev EXE. Sorter now exposes o
 
 ### Windows checkpoint — milestone 22
 Added offline source/frozen doctor command and UI, synthetic CPU encode/decode and actual dependency/capability report; Windows dev build script now verifies frozen EXE and creates SHA-256 manifest. Local FFmpeg setup guide and validation plan updated. No third-party media binaries redistributed, no release. Five focused diagnostic tests pass; native/frozen validation pending. Milestone 21 full local 144 pass / 3 native skips. See [milestone 22](WINDOWS_IMPLEMENTATION.md) and [portable guide](WINDOWS_PORTABLE.md).
+
+### Windows checkpoint — milestone 23
+Milestone 22 hosted 48021669018 passed 152/152 and the frozen EXE doctor (actual compiled app), produced manifest and dev artifact. Full duplicate analysis gains bounded optional LRU visual-signature cache with file/tool/depth version keys and content-anchor validation; SHA-256 exact matches still recomputed, grouping unchanged. Four focused and 25 combined local tests pass. Local synthetic six-clip rescans 4.118s cold / 0.207s warm; full/native regression pending. See [milestone 23](WINDOWS_IMPLEMENTATION.md). Windows/physical acceptance and final distribution remain open; no Android.

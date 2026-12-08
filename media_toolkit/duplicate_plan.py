@@ -18,6 +18,7 @@ from .duplicates import letters, existing_number
 from .engine import ffmpeg, find_tool, probe, MediaError
 from .files import Journal, digest, identity, occupied, available
 from .similarity import LEVELS, bands, distance, match
+from .visual_cache import optional_cache
 from .visual_transforms import (sample, variants, paired_keys, plain_keys, sequence, CROPS,
     CORNERS, corner_match, color_shift_match, coarse_rgb_error)
 
@@ -204,7 +205,7 @@ def finite(value):
         return 0
 
 
-def analyze_index(index, kind, level, ctx, total):
+def analyze_index(index, kind, level, ctx, total, cache=None):
     db=index.db
     db.executescript('''CREATE TABLE details(id INTEGER PRIMARY KEY, rep INTEGER, family INTEGER,
       ident TEXT, status TEXT, error TEXT DEFAULT '', pixels INTEGER DEFAULT 0, fps REAL DEFAULT 0,
@@ -255,12 +256,18 @@ def analyze_index(index, kind, level, ctx, total):
         try:
             expected=json.loads(ident)
             if identity(path)!=expected:raise ValueError('Fișier schimbat')
-            meta=probe(path,ctx)
-            pixels=int(finite(meta['width']))*int(finite(meta['height']))
-            duration=finite(meta['duration']) if kind=='video' else 0.
-            fps=finite(meta['fps']) if kind=='video' else 0.
-            if not pixels or (kind=='video' and not duration):raise ValueError('Metadate vizuale insuficiente')
-            sig=rich_samples(path,kind,duration,level,ctx)
+            cached=cache.get(path,expected,kind,level,ctx) if cache else None
+            if cached is not None:
+                pixels,duration,fps,sig=cached
+            else:
+                meta=probe(path,ctx)
+                pixels=int(finite(meta['width']))*int(finite(meta['height']))
+                duration=finite(meta['duration']) if kind=='video' else 0.
+                fps=finite(meta['fps']) if kind=='video' else 0.
+                if not pixels or (kind=='video' and not duration):raise ValueError('Metadate vizuale insuficiente')
+                sig=rich_samples(path,kind,duration,level,ctx)
+                if identity(path)!=expected:raise ValueError('Fișier schimbat la analiză')
+                if cache:cache.put(path,expected,kind,level,pixels,duration,fps,sig,ctx)
             if identity(path)!=expected:raise ValueError('Fișier schimbat la analiză')
             # Rate is a heuristic, not a perceptual quality measurement.
             rate=size/duration if duration else size
@@ -287,7 +294,7 @@ def analyze_index(index, kind, level, ctx, total):
             # Unsupported or inaccessible does not mean corrupt. Preserve originals.
             db.execute("UPDATE details SET status='held',error=? WHERE rep=?",(str(e),item))
         db.commit()
-        ctx.progress(done,reps,'Analiză vizuală și metadate')
+        ctx.progress(done,reps,'Analiză vizuală și metadate'+(f' · cache: {cache.hits}' if cache else ''))
     build_families(db,ctx)
 
 
@@ -428,16 +435,18 @@ def apply_plan(plan, state, ctx, *,resume=False):
 
 def full_duplicates(root,state,kind,level,recursive,ctx,*,apply=True):
     if level not in LEVELS or kind not in ('photo','video'):raise ValueError('Mod necunoscut')
-    find_tool('ffmpeg');find_tool('ffprobe')
+    tool_paths=(find_tool('ffmpeg'),find_tool('ffprobe'))
     root=Path(root).absolute();state=Path(state);state.mkdir(parents=True,exist_ok=True)
     fd,name=tempfile.mkstemp(prefix='duplicate-plan-',suffix='.sqlite3',dir=state);os.close(fd)
     plan=sqlite3.connect(name)
     try:
         plan.execute('PRAGMA cache_size=-8192');plan.execute('PRAGMA temp_store=FILE')
-        with Catalog(state) as index:
+        with Catalog(state) as index,optional_cache(state,tool_paths) as cache:
             total=index.scan(root,ctx,recursive,kind)
-            analyze_index(index,kind,level,ctx,total)
+            analyze_index(index,kind,level,ctx,total,cache)
             plan_moves(index,plan,root,kind,ctx)
+            if cache:
+                plan.executemany('INSERT INTO run VALUES(?,?)',[('cache_hits',str(cache.hits)),('cache_misses',str(cache.misses))])
         plan.execute("INSERT INTO run VALUES('level',?)",(level,));plan.commit()
         if apply:apply_plan(plan,state,ctx)
         return report_plan(plan,name,apply)
@@ -464,9 +473,11 @@ def report_plan(plan,name,apply=True):
     counts=dict(plan.execute('SELECT category,COUNT(*) FROM moves WHERE status=? GROUP BY category',('moved' if apply else 'planned',)))
     held=plan.execute("SELECT COUNT(*) FROM moves WHERE status='held'").fetchone()[0]
     errors=plan.execute('SELECT COUNT(*) FROM scan_errors').fetchone()[0]
+    cache_stats=dict(plan.execute("SELECT key,value FROM run WHERE key IN ('cache_hits','cache_misses')"))
+    cache_note=f" Cache vizual: {cache_stats.get('cache_hits','0')} reutilizate, {cache_stats.get('cache_misses','0')} noi." if cache_stats else ''
     return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; probabile: {counts.get('probable',0)}; "
             f"{'redenumite' if apply else 'redenumiri propuse'}: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; "
-            f"nemodificate/neconfirmate: {held}; erori scanare: {errors}. Plan și rezultate: {name}." + report_note)
+            f"nemodificate/neconfirmate: {held}; erori scanare: {errors}. Plan și rezultate: {name}." + cache_note + report_note)
 
 
 def resume_duplicate_plan(path,state,ctx):
