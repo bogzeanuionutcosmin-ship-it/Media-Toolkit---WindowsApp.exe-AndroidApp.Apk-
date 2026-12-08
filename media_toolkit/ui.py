@@ -6,7 +6,7 @@ import sqlite3
 from queue import Queue, Empty, Full
 from threading import Event, Lock
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 from .jobs import Worker, Cancelled
 from .modules import analyze
 from .files import Journal
@@ -128,7 +128,8 @@ class App(tk.Tk):
         ttk.Entry(right,textvariable=key,width=5).pack(anchor='w');ttk.Entry(right,textvariable=folder).pack(fill='x')
         prefetch_enabled=tk.BooleanVar(value=True);cache=[None]
         current={'root':None,'id':None,'busy':False,'image':None,'keys':set(),
-                 'identity':None,'duration':0.,'fps':0.,'position':0.,'kind':None,'path':None,'playing':False,'play_generation':0}
+                 'identity':None,'duration':0.,'fps':0.,'position':0.,'kind':None,'path':None,'playing':False,'play_generation':0,
+                 'shortcuts':{'skip':'s','delete':'x','undo':'z'}}
         def stop_play():
             if self.play_stop is not None:self.play_stop.set();self.play_stop=None
             current['playing']=False;current['play_generation']+=1
@@ -151,14 +152,15 @@ class App(tk.Tk):
                 try:
                     with SortSession(self.state_dir,root) as session:
                         session.load(ctx,sync_folders=reload_folders)
-                        action_error=''
+                        action_error='';note=''
                         if action:
-                            try:action(session,ctx)
+                            try:note=action(session,ctx) or ''
                             except Cancelled:raise
                             except Exception as e:action_error=str(e)
                         if token!=self.sort_token:return 'Sesiune anterioară; preview abandonat'
                         payload=session.preview(ctx,seconds,scale,metadata,cached=cache[0])
                         if action_error:payload['error']=action_error+' · '+payload['error']
+                        if isinstance(note,str) and note:payload['notice']=note
                         publish()  # current preview arrives before prefetch
                         if (want_prefetch and ctx.profile.name!='Economic' and not prefetch.is_set()
                             and token==self.sort_token and not self.worker.snapshot().pending and payload['row']):
@@ -175,7 +177,7 @@ class App(tk.Tk):
                     if not published:payload['error']=str(e)
                 finally:
                     if not published:publish()
-                return payload['error'] or 'Preview pregătit'
+                return payload['error'] or payload.get('notice') or 'Preview pregătit'
             if not self.submit('Media Sorter',job):current['busy']=False
         def load():
             if current['busy'] or not source.get().strip():return
@@ -183,9 +185,9 @@ class App(tk.Tk):
             enqueue(None,reload_folders=True)
         def move(action):
             if current['busy'] or current['id'] is None:return
-            if action!='s' and current['identity'] is None:
+            if action!='skip' and current['identity'] is None:
                 messagebox.showwarning('Preview','Reîncarcă fișierul înainte de mutare.');return
-            if action=='x' and not messagebox.askyesno('Ștergere recuperabilă','Mută fișierul în carantină?'):return
+            if action=='delete' and not messagebox.askyesno('Ștergere recuperabilă','Mută fișierul în carantină?'):return
             item=current['id'];expected=current['identity']
             enqueue(lambda session,ctx:session.apply(item,action,ctx,expected))
         def reposition(delta=None):
@@ -277,14 +279,25 @@ class App(tk.Tk):
         ttk.Button(folder_controls,text='Șterge folder',command=delete_target).pack(side='left',expand=True,fill='x')
         ttk.Button(folder_controls,text='Undo folder',command=lambda:enqueue(lambda session,ctx:session.undo_folder(ctx))).pack(side='left',expand=True,fill='x')
         controls=ttk.Frame(right);controls.pack(fill='x',pady=4)
-        ttk.Button(controls,text='Skip (S)',command=lambda:move('s')).pack(side='left')
-        ttk.Button(controls,text='Delete (X)',command=lambda:move('x')).pack(side='left')
+        skip_button=ttk.Button(controls,text='Skip (S)',command=lambda:move('skip'));skip_button.pack(side='left')
+        delete_button=ttk.Button(controls,text='Delete (X)',command=lambda:move('delete'));delete_button.pack(side='left')
         self.sort_undo=lambda:enqueue(lambda session,ctx:session.undo(ctx))
-        ttk.Button(controls,text='Undo (Z)',command=self.sort_undo).pack(side='left')
+        undo_button=ttk.Button(controls,text='Undo (Z)',command=self.sort_undo);undo_button.pack(side='left')
         undo_controls=ttk.Frame(right);undo_controls.pack(fill='x',pady=2)
         ttk.Button(undo_controls,text='Undo Move',command=lambda:enqueue(lambda session,ctx:session.undo(ctx,'move'))).pack(side='left',expand=True,fill='x')
         ttk.Button(undo_controls,text='Undo Delete',command=lambda:enqueue(lambda session,ctx:session.undo(ctx,'delete'))).pack(side='left',expand=True,fill='x')
         ttk.Button(undo_controls,text='Undo Skip',command=lambda:enqueue(lambda session,ctx:session.undo(ctx,'skip'))).pack(side='left',expand=True,fill='x')
+        def configure_shortcuts():
+            if current['busy'] or not current['root']:return
+            keys=current['shortcuts']
+            result=simpledialog.askstring('Taste acțiuni','Skip, Delete, Undo (trei litere/cifre separate prin virgulă)',
+                initialvalue=','.join(keys[k].upper() for k in ('skip','delete','undo')),parent=self)
+            if result is None:return
+            new=[k.strip() for k in result.split(',')]
+            if len(new)!=3:messagebox.showwarning('Taste','Introdu trei taste distincte.');return
+            enqueue(lambda session,ctx:session.set_shortcuts(*new))
+        ttk.Button(right,text='Configurează taste acțiuni',command=configure_shortcuts).pack(fill='x')
+        ttk.Button(right,text='Actualizează inventarul (căi noi)',command=lambda:enqueue(lambda session,ctx:session.refresh_inventory(ctx))).pack(fill='x')
         ttk.Checkbutton(right,text='Prefetch următorul (nu Economic)',variable=prefetch_enabled,
                         command=lambda:stop_prefetch() if not prefetch_enabled.get() else None).pack(anchor='w')
         ttk.Button(right,text='Încarcă / reia sursa',command=load).pack(fill='x')
@@ -292,8 +305,11 @@ class App(tk.Tk):
         def keypress(event):
             if isinstance(event.widget,(ttk.Entry,tk.Entry,ttk.Combobox)):return
             k=event.char.lower()
-            if k=='z':enqueue(lambda session,ctx:session.undo(ctx))
-            elif k in current['keys'] or k in ('s','x'):move(k)
+            keys=current['shortcuts']
+            if k==keys['undo']:enqueue(lambda session,ctx:session.undo(ctx))
+            elif k==keys['skip']:move('skip')
+            elif k==keys['delete']:move('delete')
+            elif k in current['keys']:move(k)
         self.bind('<KeyPress>',keypress);self.sort_keys.append('<KeyPress>')
         def consume():
             if token!=self.sort_token:return
@@ -305,7 +321,10 @@ class App(tk.Tk):
                     current['kind']=row[2] if row else None;current['path']=row[1] if row else None
                     seek.set(f"{current['position']:.3f}");zoom.set(str(int(payload.get('zoom',1))))
                     meta=f" · {current['position']:.2f}/{current['duration']:.2f}s · {current['fps']:.2f} FPS" if current['kind']=='video' else ''
-                    caption.set((Path(row[1]).name if row else 'Fără fișier disponibil')+f" · {payload['done']}/{payload['total']}"+meta+' · '+payload['error'])
+                    caption.set((Path(row[1]).name if row else 'Fără fișier disponibil')+f" · {payload['done']}/{payload['total']}"+meta+' · '+payload['error']+' '+payload.get('notice',''))
+                    current['shortcuts']=payload.get('shortcuts',{'skip':'s','delete':'x','undo':'z'})
+                    for button,label,key_name in ((skip_button,'Skip','skip'),(delete_button,'Delete','delete'),(undo_button,'Undo','undo')):
+                        button.configure(text=f"{label} ({current['shortcuts'][key_name].upper()})")
                     if payload['image']:
                         try:current['image']=tk.PhotoImage(data=base64.b64encode(payload['image']));image.configure(image=current['image'],text='')
                         except tk.TclError:image.configure(image='',text='Preview indisponibil')

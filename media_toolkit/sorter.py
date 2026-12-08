@@ -31,17 +31,67 @@ class SortSession(FolderActions):
         self.init_folder_actions()
 
     def load(self,ctx,sync_folders=True):
+        direct_directory_identity(self.root)
         if self.db.execute("SELECT 1 FROM config WHERE name='scan_complete'").fetchone():
             if not self.db.execute("SELECT 1 FROM config WHERE name='total'").fetchone():self._initialize_counts()
             self.recover(ctx);self.recover_folders(ctx,sync=sync_folders)
             return
-        count=0;batch=[]
-        for path,_,_,kind,_ in entries(self.root):
+        count=errors=0;batch=[]
+        def fail(path,error):
+            nonlocal errors
+            if same_path(path,self.root):raise RuntimeError('Folder sursă inaccesibil; repetă inventarul') from error
+            errors+=1
+        for path,_,_,kind,_ in entries(self.root,False,fail):
             ctx.check();batch.append((path,kind));count+=1
             if len(batch)>=ctx.profile.scan_batch:
                 self.db.executemany('INSERT OR IGNORE INTO items(path,kind) VALUES(?,?)',batch);self.db.commit();batch.clear();ctx.progress(count,None,f'Sortare: inventar {count}')
         self.db.executemany('INSERT OR IGNORE INTO items(path,kind) VALUES(?,?)',batch)
         self.db.execute("INSERT OR REPLACE INTO config VALUES('scan_complete','1')");self._initialize_counts()
+        ctx.progress(count,None,f'Inventar Sorter: {count} fișiere, {errors} erori acces',force=True)
+
+    def refresh_inventory(self,ctx):
+        """Add unseen paths incrementally; preserve history and never replay a
+        path previously sorted/skipped, even if an external program reused it.
+        Missing/inaccessible entries remain reviewable rather than being
+        silently classified as deleted."""
+        direct_directory_identity(self.root)
+        self.recover(ctx);self.recover_folders(ctx,sync=True)
+        batch=[];seen=added=errors=0
+        def fail(*_):
+            nonlocal errors
+            errors+=1
+        def flush():
+            nonlocal added
+            if not batch:return
+            row=self.db.executemany('INSERT OR IGNORE INTO items(path,kind) VALUES(?,?)',batch)
+            new=row.rowcount
+            self.db.execute("UPDATE config SET value=CAST(value AS INTEGER)+? WHERE name='total'",(new,))
+            self.db.commit();added+=new;batch.clear()
+        for path,_,_,kind,_ in entries(self.root,False,fail):
+            ctx.check();batch.append((path,kind));seen+=1
+            if len(batch)>=ctx.profile.scan_batch:
+                flush();ctx.progress(seen,None,f'Inventar Sorter: {added} noi')
+        flush()
+        return f'Inventar: {added} fișiere noi; {seen-added} căi deja cunoscute; {errors} erori acces.'
+
+    @staticmethod
+    def _key(value):
+        value=value.lower().strip()
+        if len(value)!=1 or not value.isascii() or not value.isalnum():raise ValueError('Alege o singură literă A–Z sau cifră')
+        return value
+
+    def shortcuts(self):
+        defaults={'skip':'s','delete':'x','undo':'z'}
+        for name,value in self.db.execute("SELECT name,value FROM config WHERE name IN ('shortcut-skip','shortcut-delete','shortcut-undo')"):
+            defaults[name.removeprefix('shortcut-')]=value
+        return defaults
+
+    def set_shortcuts(self,skip,delete,undo):
+        keys={name:self._key(value) for name,value in (('skip',skip),('delete',delete),('undo',undo))}
+        if len(set(keys.values()))!=3:raise ValueError('Tastele acțiunilor trebuie să fie diferite')
+        if set(keys.values()) & {key for key,path in self.destinations()}:raise ValueError('Tastă folosită de un folder')
+        self.db.executemany('INSERT OR REPLACE INTO config(name,value) VALUES(?,?)',
+                           [('shortcut-'+name,value) for name,value in keys.items()]);self.db.commit()
 
     def current(self):return self.db.execute("SELECT id,path,kind FROM items WHERE state='pending' ORDER BY id LIMIT 1").fetchone()
     def next_pending(self,item):
@@ -54,9 +104,8 @@ class SortSession(FolderActions):
         return int(values.get('total','0')),int(values.get('done','0'))
     def destinations(self):return self.db.execute('SELECT key,path FROM destinations ORDER BY key').fetchall()
     def add_destination(self,key,path,create=False):
-        key=key.lower().strip();path=Path(path).absolute()
-        if len(key)!=1 or not key.isalnum():raise ValueError('Alege o singură literă/cifră pentru tastă')
-        if key in ('x','z','s'):raise ValueError('X, Z, S sunt rezervate pentru delete, undo, skip')
+        key=self._key(key);path=Path(path).absolute()
+        if key in self.shortcuts().values():raise ValueError('Tastă rezervată pentru acțiunile Sorter')
         if same_path(path,self.root):raise ValueError('Destinația nu poate fi folderul sursă')
         if create:
             if not same_path(path.parent,self.root):raise ValueError('Creează doar subfolder direct al sursei')
@@ -107,16 +156,20 @@ class SortSession(FolderActions):
         raise ValueError('Acțiune Sorter întreruptă și neclară. Verifică jurnalul și fișierele; nu se repetă automat.')
 
     def apply(self,item_id,action,ctx,expected=None):
-        self.recover(ctx)
+        self.recover(ctx);self.recover_folders(ctx,sync=False)
         row=self.current()
         if not row or row[0]!=item_id:raise ValueError('Selecția s-a schimbat; reîncarcă preview')
         _,path,_=row;src=Path(path)
-        if action=='s':
+        # Canonical action tokens cannot collide with configurable destination
+        # keys; legacy callers using s/x remain compatible when unassigned.
+        if action in ('s','x') and not self.db.execute('SELECT 1 FROM destinations WHERE key=?',(action,)).fetchone():
+            action={'s':'skip','x':'delete'}[action]
+        if action=='skip':
             self._change_state(item_id,'skipped');return
         before=identity(src)
         if expected is not None and before!=expected:
             raise ValueError('Fișierul s-a schimbat după preview; reîncarcă înainte de mutare')
-        if action=='x':
+        if action=='delete':
             kind='delete';dest=self.root/'.media-toolkit-trash'/uuid.uuid4().hex/src.name
         else:
             target=self.db.execute('SELECT path FROM destinations WHERE key=?',(action,)).fetchone()
@@ -170,7 +223,7 @@ class SortSession(FolderActions):
             try:
                 if identity(row[1])==cached.get('identity'):
                     total,done=self.totals()
-                    return dict(cached,total=total,done=done,destinations=self.destinations())
+                    return dict(cached,total=total,done=done,destinations=self.destinations(),shortcuts=self.shortcuts())
             except (OSError,ValueError):pass
         data=None;error='';expected=None;duration=0.;fps=0.;position=0.
         if row:
@@ -209,7 +262,7 @@ class SortSession(FolderActions):
                 if expected is None:data=None
         total,done=self.totals()
         return {'row':row,'image':data,'error':error,'total':total,'done':done or 0,'destinations':self.destinations(),
-                'identity':expected,'duration':duration,'fps':fps,'position':position,'zoom':zoom}
+                'identity':expected,'duration':duration,'fps':fps,'position':position,'zoom':zoom,'shortcuts':self.shortcuts()}
     def close(self):self.db.close()
     def __enter__(self):return self
     def __exit__(self,*exc):self.close()

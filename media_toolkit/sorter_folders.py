@@ -68,7 +68,8 @@ class FolderActions:
     def _finish_folder_undo(self,op,key,kind,src,dst):
         row=self.db.execute('SELECT path FROM destinations WHERE key=?',(key,)).fetchone()
         collision=any(other!=key and same_path(raw,src) for other,raw in self.destinations())
-        if row and same_path(row[0],src):mapped=True
+        if key in self.shortcuts().values():mapped=False
+        elif row and same_path(row[0],src):mapped=True
         elif not collision and (row is None or kind=='folder-rename' and same_path(row[0],dst)):
             self.db.execute('INSERT INTO destinations(key,path) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET path=excluded.path',(key,src));mapped=True
         else:mapped=False

@@ -98,3 +98,6 @@ Milestone 18 follow-up: native 48014904156 passed 123 cases and the directory co
 
 ### Windows checkpoint — milestone 19
 Milestone 18 fix hosted 48015340847 passed 124/124 and dev EXE. Video Converter now persists jobs, source identities and per-file phases in SQLite, supports serial pause/resume across restart, waiting cancellation and CSV, and reconciles verified publication/original-move checkpoints without re-encoding or unsafe replay. Eleven focused tests passed locally; full/native regression pending. See [milestone 19](WINDOWS_IMPLEMENTATION.md). Other modules still have their prior recovery paths; actual PC testing and release remain outstanding. No Android.
+
+### Windows checkpoint — milestone 20
+Media Sorter gains persistent per-source configurable action shortcuts, collision-safe reassignment/restore, incremental inventory refresh with atomic counts and no replay of processed paths, and initial source-access validation. Six focused tests and 40 combined passed locally. Milestone 19 full local 132 passed / 3 native skips; native run pending. See [milestone 20](WINDOWS_IMPLEMENTATION.md). Windows-only.
