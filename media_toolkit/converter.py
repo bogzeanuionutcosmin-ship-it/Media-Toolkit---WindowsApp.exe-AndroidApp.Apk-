@@ -237,12 +237,19 @@ def encode_stage(src,stage,info,plan,ctx,space_guard):
     ffmpeg(['-xerror','-nostats','-stats_period','1','-progress',progress,'-i',src,*plan[0],stage],ctx,guard=guard)
 
 
-def convert_item(src,destination,ext,ctx,state,options,root=None,expected=None):
+def convert_item(src,destination,ext,ctx,state,options,root=None,expected=None,*,checkpoint=None):
     src=Path(src).absolute();destination=Path(destination).absolute();state=Path(state);ext=ext.lower()
     validate_options(ext,options);before=identity(src)
-    if expected is not None and before[2:]!=list(expected):raise ValueError('Fișier schimbat după inventar')
+    if expected is not None and (before if len(expected)==4 else before[2:])!=list(expected):raise ValueError('Fișier schimbat după inventar')
     if before[2]==0:
-        with Journal(state/'journal.sqlite3') as journal:route_empty_media(src,root or src.parent,journal,ctx,expected=before)
+        if src.parent.name.casefold()!='corupte':
+            with Journal(state/'journal.sqlite3') as journal:
+                if checkpoint:
+                    target=available(Path(root or src.parent)/'Corupte'/src.name)
+                    floor=journal.db.execute('SELECT COALESCE(MAX(id),0) FROM operations').fetchone()[0]
+                    checkpoint('quarantining',original=str(target),floor=floor)
+                    journal.move(src,target,ctx,kind='corrupt-empty',expected=before)
+                else:route_empty_media(src,root or src.parent,journal,ctx,expected=before)
         return Conversion(src,None,None,'corrupt-empty',detail='Fișier gol; mutat în Corupte comun')
     info=inspect(src,ctx)
     if not info['duration']:raise MediaError('Durată sursă necunoscută; original păstrat')
@@ -268,7 +275,11 @@ def convert_item(src,destination,ext,ctx,state,options,root=None,expected=None):
             verify_output(stage,info,ext,ctx,options,plan)
             used='Fallback recodare; '
         if identity(src)!=before:raise MediaError('Sursa s-a schimbat; rezultatul nu a fost publicat')
+        ctx.check()
+        verified_ident=identity(stage)
+        if checkpoint:checkpoint('prepared',output=str(out),output_ident=json.dumps(verified_ident),mode=plan[1],size=stage.stat().st_size)
         ctx.check();publish_file(stage,out)
+    if identity(out)!=verified_ident:raise MediaError('Rezultat schimbat după publicare; original păstrat')
     actual=out.stat().st_size;original=src
     detail=used+f'{actual/1024/1024:.2f} MiB'
     if options.target_mb is not None:detail+=f'; țintă aproximativă {float(options.target_mb):.2f} MiB'
@@ -276,7 +287,11 @@ def convert_item(src,destination,ext,ctx,state,options,root=None,expected=None):
     if desired!=src:
         try:
             with Journal(state/'journal.sqlite3') as journal:
+                if identity(out)!=verified_ident:raise MediaError('Rezultat schimbat înainte de mutarea originalului')
                 original=available(desired)
+                if checkpoint:
+                    floor=journal.db.execute('SELECT COALESCE(MAX(id),0) FROM operations').fetchone()[0]
+                    checkpoint('moving',original=str(original),floor=floor)
                 journal.move(src,original,ctx,kind='converter-original',expected=before)
         except Cancelled:raise
         except (OSError,ValueError,RuntimeError) as e:

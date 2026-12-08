@@ -2,8 +2,9 @@
 from pathlib import Path
 import os
 import base64
+import sqlite3
 from queue import Queue, Empty, Full
-from threading import Event
+from threading import Event, Lock
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from .jobs import Worker, Cancelled
@@ -13,13 +14,14 @@ from .sorter import SortSession
 from .playback import play_preview, latest, ScopedPreview, PrefetchCancelled
 from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates, resume_duplicate_plan
-from .operations import convert, frames
+from .operations import frames
 from .video_enhance import EnhanceOptions,enhance_video
 from .thumbnail import fix_thumbnails
 from .video_repair import repair
 from .video_cut import make_index, preview_frame, cut_indexed, auto_trim, frame_ranges
 from .intro import scan_intros, apply_intro_plan
 from .converter import FORMATS, QUALITY, Options
+from .conversion_queue import ConversionQueue
 
 MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Photo','Identificare fotografii duplicate'),
            ('Media Sorter','Sortare prin previzualizare'),('Video Converter','Conversie video'),
@@ -35,7 +37,7 @@ def state_dir():
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Media Toolkit — Windows development'); self.geometry('850x580'); self.minsize(680,480)
-        self.worker=Worker(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
+        self.worker=Worker(); self.conversion_jobs={};self.conversion_lock=Lock(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
         self.profile=tk.StringVar(value='Echilibrat'); self.working=tk.StringVar(value='Pregătit'); self.detail=tk.StringVar()
         self.style=ttk.Style(self)
         if 'clam' in self.style.theme_names(): self.style.theme_use('clam')
@@ -608,6 +610,7 @@ class App(tk.Tk):
             widget.pack(side='left',fill='x',expand=True)
             return widget
         if name=='Video Converter':
+            ttk.Button(self.body,text='Coada de conversii salvată',command=self.conversion_queue_screen).pack(anchor='w')
             fmt=option('format','Format',tuple(FORMATS),'mp4')
             option('quality','Calitate',QUALITY,'Maximă')
             video=option('video','Codec video',('Auto','Copy',*FORMATS['mp4'][0]),'Auto')
@@ -642,7 +645,11 @@ class App(tk.Tk):
                 if name=='Video Converter':
                     if not messagebox.askyesno('Conversie','După conversie, originalul se mută în destinație. Continui?'):return
                     settings=Options(num('scale',int),num('fps'),opts['video'],opts['audio'],opts['quality'],num('size'),upscale.get())
-                    action=lambda ctx:convert(src,out,opts['format'],ctx,self.state_dir,options=settings)
+                    profile=self.profile.get()
+                    with ConversionQueue(self.state_dir) as queue:
+                        job_id=queue.create(src,out,opts['format'],settings,profile)
+                    self.schedule_conversion(job_id,profile)
+                    return
                 elif name=='Frame Extractor':
                     interval,start,end=num('interval'),num('start'),num('end');recover=opts['recovery']=='Recuperare tolerantă';allow=allow_estimate.get()
                     action=lambda ctx:frames(src,out,opts['format'],interval,ctx,start,end,recovery=recover,allow_estimate=allow,state=self.state_dir)
@@ -652,8 +659,87 @@ class App(tk.Tk):
                     fallback=recover_frames.get();model=reference.get().strip()
                     action=lambda ctx:repair(src,out,self.state_dir,ctx,fallback,model or None)
                 self.submit(name,action)
-            except (ValueError,TypeError) as e:messagebox.showerror('Media Toolkit',str(e))
+            except (ValueError,TypeError,OSError,RuntimeError,sqlite3.Error) as e:messagebox.showerror('Media Toolkit',str(e))
         ttk.Button(self.body,text='Pornește',command=begin).pack(anchor='w',pady=8)
+
+    def schedule_conversion(self,job_id,profile):
+        with self.conversion_lock:
+            if job_id in self.conversion_jobs:return False
+            pause=Event();self.conversion_jobs[job_id]=pause
+        def action(ctx):
+            try:
+                with ConversionQueue(self.state_dir) as queue:return queue.run(job_id,ctx,pause)
+            finally:
+                with self.conversion_lock:self.conversion_jobs.pop(job_id,None)
+        try:
+            self.worker.submit(f'Video Converter #{job_id}',action,profile);return True
+        except RuntimeError as e:
+            with self.conversion_lock:self.conversion_jobs.pop(job_id,None)
+            messagebox.showwarning('Coada salvată',f'Lucrarea #{job_id} este salvată. Pornește-o din coadă: {e}')
+            return False
+
+    def conversion_queue_screen(self):
+        self.clear()
+        ttk.Button(self.body,text='← Video Converter',command=lambda:self.transform_screen('Video Converter')).pack(anchor='w')
+        ttk.Label(self.body,text='Coada de conversii salvată',style='Title.TLabel').pack(anchor='w')
+        ttk.Label(self.body,text='O singură conversie activă. Pauză la limita de fișier; Anulează din bara de progres oprește imediat. După repornire selectează lucrarea și Reia; publicările neclare nu se repetă.',wraplength=620).pack(anchor='w')
+        holder=ttk.Frame(self.body);holder.pack(fill='both',expand=True,pady=4)
+        tree=ttk.Treeview(holder,columns=('source','format','state'),show='headings',selectmode='browse',height=6)
+        for key,title,width in (('source','ID · sursă',340),('format','Format',55),('state','Stare',155)):
+            tree.heading(key,text=title);tree.column(key,width=width,stretch=key=='source')
+        bar=ttk.Scrollbar(holder,orient='vertical',command=tree.yview)
+        tree.configure(yscrollcommand=bar.set);bar.pack(side='right',fill='y');tree.pack(side='left',fill='both',expand=True)
+        detail=tk.StringVar();ttk.Label(self.body,textvariable=detail,wraplength=620).pack(anchor='w')
+        page={'before':None,'rows':{}}
+        def refresh(older=False):
+            try:
+                before=min(page['rows']) if older and page['rows'] else None
+                with ConversionQueue(self.state_dir) as queue:rows=queue.recent(before)
+                if older and not rows:return
+                page['before']=before;page['rows']={r['id']:r for r in rows}
+                for child in tree.get_children():tree.delete(child)
+                for r in rows:
+                    tree.insert('', 'end',iid=str(r['id']),values=(f"#{r['id']} · {r['source']}",r['ext'],r['status']))
+                detail.set('Selectează o lucrare; actualizează lista pentru ultima stare.')
+            except Exception as e:detail.set(str(e))
+        def selected():
+            sel=tree.selection();return page['rows'].get(int(sel[0])) if sel else None
+        def selection(_):
+            row=selected()
+            if row:detail.set(f"{row['profile']} · {row['detail']} · {row['report'] or ''}")
+        tree.bind('<<TreeviewSelect>>',selection)
+        def resume():
+            row=selected()
+            if not row:return
+            if row['status'] in ('completed','completed-with-issues','cancelled'):
+                detail.set('Lucrare închisă; consultă raportul.');return
+            if self.schedule_conversion(row['id'],row['profile']):detail.set(f"Lucrare #{row['id']} programată.")
+            else:detail.set('Lucrare deja programată sau coadă plină.')
+        def pause():
+            row=selected()
+            if not row:return
+            with self.conversion_lock:event=self.conversion_jobs.get(row['id'])
+            if event:event.set();detail.set('Pauză cerută; fișierul activ se finalizează în siguranță.')
+            else:detail.set('Lucrarea nu este programată în această instanță.')
+        def cancel():
+            row=selected()
+            if not row:return
+            try:
+                with ConversionQueue(self.state_dir) as queue:ok=queue.cancel_waiting(row['id'])
+                detail.set('Lucrare anulată.' if ok else 'Lucrarea activă se oprește cu Anulează din bara de progres.')
+            except Exception as e:detail.set(str(e))
+        def report():
+            row=selected()
+            if not row:return
+            job_id=row['id']
+            def work(ctx):
+                with ConversionQueue(self.state_dir) as queue:return 'Raport: '+queue.export_report(job_id,ctx)
+            self.submit('Export raport conversie',work)
+        buttons=ttk.Frame(self.body);buttons.pack(fill='x')
+        for label,command in (('Actualizează',refresh),('Mai vechi',lambda:refresh(True)),('Reia',resume),
+            ('Pauză',pause),('Anulează în așteptare',cancel),('Raport CSV',report)):
+            ttk.Button(buttons,text=label,command=command).pack(side='left')
+        refresh()
 
     def unavailable(self,name):
         self.clear(); ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
