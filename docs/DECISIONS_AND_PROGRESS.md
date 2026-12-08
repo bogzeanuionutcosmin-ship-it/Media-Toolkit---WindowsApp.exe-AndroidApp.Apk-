@@ -82,3 +82,6 @@ Milestone 14 follow-up: native 48004748498 passed 92/92 + dev EXE. Narrow hash-g
 
 ### Windows checkpoint — milestone 15
 Hosted milestone 14 follow-up 48005211026 passed 93/93 and built dev EXE. Frame Extractor now supports atomic incremental output, strict/tolerant recovery, formats/ranges/intervals and batch, actual sample-based disk estimate, reserve, streaming timestamp manifest, decoder log and partial/cancel summary. Six focused local tests passed; full/native regression pending. See [milestone 15](WINDOWS_IMPLEMENTATION.md). Windows only.
+
+### Windows checkpoint — milestone 16
+Milestone 15 hosted 48006557722 passed 99/99 and built dev EXE. Thumbnail Fixer now uses bounded native Shell thumbnail-only probe, confirmed remux/opt-in compatibility encode, verified originals/fixate and journal. Repair diagnoses confirmed damage vs uncertainty, staged tolerant remux/recode/audio/frames, optional local Untrunc reference adapter (actual tool not installed/tested), and shared Corupte with undo. Local 106 passed / 3 native skips. See [milestone 16](WINDOWS_IMPLEMENTATION.md). Native validation pending; Windows/real Explorer acceptance still outstanding.

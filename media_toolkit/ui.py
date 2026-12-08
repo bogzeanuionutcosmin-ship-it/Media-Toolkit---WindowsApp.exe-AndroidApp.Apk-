@@ -13,7 +13,9 @@ from .sorter import SortSession
 from .playback import play_preview, latest, ScopedPreview, PrefetchCancelled
 from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates, resume_duplicate_plan
-from .operations import convert, frames, remux_candidate, enhance, FILTERS
+from .operations import convert, frames, enhance, FILTERS
+from .thumbnail import fix_thumbnails
+from .video_repair import repair
 from .video_cut import make_index, preview_frame, cut_indexed, auto_trim, frame_ranges
 from .intro import scan_intros, apply_intro_plan
 from .converter import FORMATS, QUALITY, Options
@@ -482,8 +484,8 @@ class App(tk.Tk):
         self.clear();ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
         ttk.Label(self.body,text=name,style='Title.TLabel').pack(anchor='w')
         source=tk.StringVar(); dest=tk.StringVar(value=str(Path.home()/'Desktop'/'Media Toolkit Results'))
-        self.path_field('Sursă',source,allow_folder=name in ('Video Converter','Frame Extractor'));self.path_field('Destinație',dest,True)
-        fields={};upscale=tk.BooleanVar(value=False);allow_estimate=tk.BooleanVar(value=False)
+        self.path_field('Sursă',source,allow_folder=name in ('Video Converter','Frame Extractor','Thumbnail Fixer','Video Repair'));self.path_field('Destinație',dest,True)
+        fields={};upscale=tk.BooleanVar(value=False);allow_estimate=tk.BooleanVar(value=False);recode=tk.BooleanVar(value=False);recover_frames=tk.BooleanVar(value=True)
         compact=ttk.Frame(self.body) if name=='Video Converter' else None
         if compact:compact.pack(fill='x')
         def option(key,label,values=None,default=''):
@@ -517,8 +519,13 @@ class App(tk.Tk):
             option('format','Format cadre',('png','jpg','webp'),'png');option('interval','Interval secunde (gol=toate)');option('start','Început opțional');option('end','Sfârșit opțional')
             option('recovery','Decodare',('Strictă','Recuperare tolerantă'),'Strictă')
             ttk.Checkbutton(self.body,text='Permite depășirea estimării, păstrează rezerva de disc',variable=allow_estimate).pack(anchor='w')
+        elif name=='Thumbnail Fixer':
+            ttk.Checkbutton(self.body,text='Permite recodare MP4 (poate pierde calitate/subtitrări) dacă remux nu rezolvă',variable=recode).pack(anchor='w')
+        elif name=='Video Repair':
+            reference=tk.StringVar();self.path_field('Model opțional (Untrunc local, aceeași cameră/setări)',reference)
+            ttk.Checkbutton(self.body,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
         elif name=='Video Enhance':option('filter','Filtru',tuple(FILTERS),'Claritate');option('preview','Mod',('Preview 5 secunde','Clip complet'),'Preview 5 secunde')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON și original intact.', 'Thumbnail Fixer':'Remux manual fără recomprimare; nu verifică încă miniaturile Explorer.', 'Video Repair':'Remux candidat, nu confirmă reparare completă.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON și original intact.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
         ttk.Label(self.body,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}
@@ -534,7 +541,11 @@ class App(tk.Tk):
                     interval,start,end=num('interval'),num('start'),num('end');recover=opts['recovery']=='Recuperare tolerantă';allow=allow_estimate.get()
                     action=lambda ctx:frames(src,out,opts['format'],interval,ctx,start,end,recovery=recover,allow_estimate=allow,state=self.state_dir)
                 elif name=='Video Enhance':action=lambda ctx:enhance(src,out,opts['filter'],ctx,opts['preview']=='Preview 5 secunde')
-                else:action=lambda ctx:remux_candidate(src,out,ctx,name=='Video Repair')
+                elif name=='Thumbnail Fixer':
+                    allow=recode.get();action=lambda ctx:fix_thumbnails(src,out,self.state_dir,ctx,allow)
+                elif name=='Video Repair':
+                    fallback=recover_frames.get();model=reference.get().strip()
+                    action=lambda ctx:repair(src,out,self.state_dir,ctx,fallback,model or None)
                 self.submit(name,action)
             except (ValueError,TypeError) as e:messagebox.showerror('Media Toolkit',str(e))
         ttk.Button(self.body,text='Pornește',command=begin).pack(anchor='w',pady=8)
