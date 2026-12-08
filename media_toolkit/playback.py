@@ -12,7 +12,7 @@ import tempfile
 from threading import Thread
 from time import monotonic
 
-from .engine import find_tool, MediaError
+from .engine import find_tool, MediaError, stop_process
 from .files import identity
 from .jobs import Cancelled
 
@@ -85,10 +85,7 @@ def play_preview(path,expected,start,ctx,stop,emit):
             return position
         finally:
             finished.set()
-            if p.poll() is None:
-                p.terminate()
-                try:p.wait(timeout=2)
-                except subprocess.TimeoutExpired:p.kill();p.wait()
+            stop_process(p)
             reader.join(timeout=3)
             p.stdout.close()
 

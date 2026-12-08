@@ -5,6 +5,7 @@ import tempfile
 from .catalog import Catalog
 from .engine import ffmpeg, probe, MediaError
 from .files import Journal, available, identity, publish_file
+from .converter import convert, convert_one
 
 ENCODERS={
     'mp4':('libx264','aac','-crf','18'), 'mkv':('libx264','aac','-crf','18'),
@@ -37,38 +38,6 @@ def transform(src,dest,args,ctx,verify=True):
         if identity(src)!=before:raise MediaError('Sursa s-a schimbat; rezultatul nu a fost publicat')
         ctx.check(); publish_file(stage,dest)
     return dest
-
-
-def convert_one(src,destination,ext,ctx,state,scale=None,fps=None):
-    src=Path(src).absolute(); ext=ext.lower(); before=identity(src)
-    if ext not in ENCODERS:raise ValueError('Format țintă neconfigurat')
-    destination=Path(destination).absolute()
-    args=['-map','0:v:0','-map','0:a?']
-    if scale:args+=['-vf',f'scale=-2:{int(scale)}']
-    if fps:args+=['-r',str(float(fps))]
-    args+=encoding(ext,ctx)
-    dest=output_name(destination,src,'_Converted',ext)
-    transform(src,dest,args,ctx)
-    # Output is valid before moving original. Any failure leaves the original intact.
-    original=destination/src.name
-    if original!=src:
-        with Journal(state/'journal.sqlite3') as journal:journal.move(src,available(original),ctx,expected=before)
-    return dest
-
-
-def convert(source,destination,ext,ctx,state,scale=None,fps=None):
-    source=Path(source).absolute(); destination=Path(destination).absolute()
-    if source.is_file():return str(convert_one(source,destination,ext,ctx,state,scale,fps))
-    succeeded=failed=0
-    with Catalog(state) as index:
-        total=index.scan(source,ctx,False,'video')
-        for i,row in enumerate(index.rows('video'),1):
-            ctx.check()
-            try:
-                convert_one(row[1],destination,ext,ctx,state,scale,fps);succeeded+=1
-            except (OSError,ValueError,MediaError):failed+=1
-            ctx.progress(i,total,f'Convertite: {succeeded}; erori: {failed}')
-    return f'Convertite: {succeeded}; erori: {failed}. Originalele procesate cu succes au fost mutate.'
 
 
 def cut(src,destination,start,end,ctx,mode='keep'):

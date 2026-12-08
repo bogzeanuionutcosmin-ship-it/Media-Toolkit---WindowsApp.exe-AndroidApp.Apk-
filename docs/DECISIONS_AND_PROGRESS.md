@@ -68,3 +68,6 @@ Milestone 9 native run 47998491065 passed 50/50, including the corrected shorten
 
 ### Windows checkpoint — milestone 11
 Milestone 10 native run 47999148864 passed 57/57 and built dev EXE. Sorter now provides embedded silent 6/10/15 FPS 420×320 playback with bounded pipe/queues and stop/pause, plus opt-in next-file preview cache (non-Economic) with cancellable prefetch and identity verification. 63 local pass / 2 native skips. See [milestone 11](WINDOWS_IMPLEMENTATION.md). Next: converter settings/verification and remaining sorter/module gaps. Android not started.
+
+### Windows checkpoint — milestone 12
+Milestone 11 hosted run 48000175490 found two Windows source-handle locks after playback stop/cancel; all other test cases passed. Corrected real-binary discovery and scoped process-tree shutdown, added immediate rename regression. Converter now has nine tested output containers, auto remux/fallback, quality/codecs/FPS/resolution/optional target size, bounded progress, complete output decode verification and collision-safe journaled original move. Per-file CSV reports; confirmed empty media to shared Corupte; ambiguous failures stay put. Native revalidation required. See [milestone 12](WINDOWS_IMPLEMENTATION.md) for limitations. Windows only; no release/APK.

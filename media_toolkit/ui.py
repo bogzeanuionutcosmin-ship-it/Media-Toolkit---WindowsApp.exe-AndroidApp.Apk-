@@ -14,6 +14,7 @@ from .playback import play_preview, latest, ScopedPreview, PrefetchCancelled
 from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates, resume_duplicate_plan
 from .operations import convert, cut, frames, remux_candidate, enhance, ENCODERS, FILTERS
+from .converter import FORMATS, QUALITY, Options
 
 MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Photo','Identificare fotografii duplicate'),
            ('Media Sorter','Sortare prin previzualizare'),('Video Converter','Conversie video'),
@@ -322,19 +323,41 @@ class App(tk.Tk):
         ttk.Label(self.body,text=name,style='Title.TLabel').pack(anchor='w')
         source=tk.StringVar(); dest=tk.StringVar(value=str(Path.home()/'Desktop'/'Media Toolkit Results'))
         self.path_field('Sursă',source,allow_folder=name=='Video Converter');self.path_field('Destinație',dest,True)
-        fields={}
+        fields={};upscale=tk.BooleanVar(value=False)
+        compact=ttk.Frame(self.body) if name=='Video Converter' else None
+        if compact:compact.pack(fill='x')
         def option(key,label,values=None,default=''):
             var=tk.StringVar(value=default);fields[key]=var
-            row=ttk.Frame(self.body);row.pack(fill='x',pady=3);ttk.Label(row,text=label,width=25).pack(side='left')
-            if values:ttk.Combobox(row,textvariable=var,values=values,state='readonly').pack(side='left')
-            else:ttk.Entry(row,textvariable=var,width=20).pack(side='left')
+            row=ttk.Frame(compact if compact else self.body)
+            if compact:
+                i=len(fields)-1;row.grid(row=i//2,column=i%2,sticky='ew',padx=3,pady=2)
+                compact.columnconfigure(i%2,weight=1)
+            else:row.pack(fill='x',pady=3)
+            ttk.Label(row,text=label,width=19 if compact else 25).pack(side='left')
+            if values:widget=ttk.Combobox(row,textvariable=var,values=values,state='readonly',width=14 if compact else 20)
+            else:widget=ttk.Entry(row,textvariable=var,width=14 if compact else 20)
+            widget.pack(side='left',fill='x',expand=True)
+            return widget
         if name=='Video Converter':
-            option('format','Format',tuple(ENCODERS),'mp4');option('scale','Înălțime opțională (px)');option('fps','FPS opțional')
+            fmt=option('format','Format',tuple(FORMATS),'mp4')
+            option('quality','Calitate',QUALITY,'Maximă')
+            video=option('video','Codec video',('Auto','Copy',*FORMATS['mp4'][0]),'Auto')
+            audio=option('audio','Codec audio',('Auto','Copy','Fără audio',*FORMATS['mp4'][1]),'Auto')
+            option('scale','Înălțime (px)');option('fps','FPS opțional')
+            option('size','Țintă MiB (aprox.)')
+            def refresh_codecs(*_):
+                v,a,_,_=FORMATS[fields['format'].get()]
+                vv=('Auto','Copy',*v);aa=('Auto','Copy','Fără audio',*a)
+                video.configure(values=vv);audio.configure(values=aa)
+                if fields['video'].get() not in vv:fields['video'].set('Auto')
+                if fields['audio'].get() not in aa:fields['audio'].set('Auto')
+            fields['format'].trace_add('write',refresh_codecs)
+            ttk.Checkbutton(self.body,text='Permite upscale numai dacă ai ales înălțimea',variable=upscale).pack(anchor='w')
         elif name=='Video Cut':option('start','Început (secunde)',default='0');option('end','Sfârșit (secunde)')
         elif name=='Frame Extractor':
             option('format','Format cadre',('png','jpg','webp'),'png');option('interval','Interval secunde (gol=toate)');option('start','Început opțional');option('end','Sfârșit opțional')
         elif name=='Video Enhance':option('filter','Filtru',tuple(FILTERS),'Claritate');option('preview','Mod',('Preview 5 secunde','Clip complet'),'Preview 5 secunde')
-        limitations={'Video Converter':'Conversie CPU; originalul este mutat după validarea rezultatului. Setările avansate și recuperarea corupției rămân în dezvoltare.', 'Video Cut':'Păstrarea unui interval în secunde; editarea cadru cu cadru și eliminarea intro-urilor nu sunt încă disponibile.', 'Frame Extractor':'Extrage cadre disponibile; rezultatul parțial poate rămâne pe disc la eroare. Estimarea exactă a spațiului este în dezvoltare.', 'Thumbnail Fixer':'Remux manual fără recomprimare; nu verifică încă miniaturile Explorer.', 'Video Repair':'Remux candidat, nu confirmă reparare completă.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Video Cut':'Păstrarea unui interval în secunde; editarea cadru cu cadru și eliminarea intro-urilor nu sunt încă disponibile.', 'Frame Extractor':'Extrage cadre disponibile; rezultatul parțial poate rămâne pe disc la eroare. Estimarea exactă a spațiului este în dezvoltare.', 'Thumbnail Fixer':'Remux manual fără recomprimare; nu verifică încă miniaturile Explorer.', 'Video Repair':'Remux candidat, nu confirmă reparare completă.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
         ttk.Label(self.body,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}
@@ -344,7 +367,8 @@ class App(tk.Tk):
                 def num(key,typ=float):return typ(opts[key]) if opts.get(key) else None
                 if name=='Video Converter':
                     if not messagebox.askyesno('Conversie','După conversie, originalul se mută în destinație. Continui?'):return
-                    height,fps=num('scale',int),num('fps');action=lambda ctx:convert(src,out,opts['format'],ctx,self.state_dir,height,fps)
+                    settings=Options(num('scale',int),num('fps'),opts['video'],opts['audio'],opts['quality'],num('size'),upscale.get())
+                    action=lambda ctx:convert(src,out,opts['format'],ctx,self.state_dir,options=settings)
                 elif name=='Video Cut':
                     start,end=num('start'),num('end');action=lambda ctx:cut(src,out,start,end,ctx)
                 elif name=='Frame Extractor':

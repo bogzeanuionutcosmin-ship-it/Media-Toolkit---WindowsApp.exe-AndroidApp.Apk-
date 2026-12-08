@@ -20,8 +20,34 @@ def find_tool(name):
         p = directory/exe
         if p.is_file(): return str(p)
     found = shutil.which(exe)
+    if os.name=='nt' and found:
+        # Chocolatey PATH commonly resolves a launcher shim. Killing only
+        # that shim leaves the decoder alive and the video handle locked.
+        # Prefer the actual installed binary under its known package folder.
+        root=Path(os.environ.get('ChocolateyInstall',r'C:\ProgramData\chocolatey'))
+        if Path(found).parent==root/'bin':
+            base=root/'lib'/'ffmpeg'/'tools'
+            candidates=[base/'bin'/exe,*sorted(base.glob('*/bin/'+exe))]
+            for p in candidates:
+                if p.is_file():return str(p)
     if not found: raise MediaError(f'{exe} indisponibil. Instalează FFmpeg sau pune-l în tools/')
     return found
+
+
+def stop_process(process):
+    """Wait for termination; on Windows also terminate an accidental shim tree."""
+    if process.poll() is None:
+        if os.name=='nt':
+            try:
+                # The PID belongs to the process we just spawned. No shell,
+                # and no broad process-name matching.
+                subprocess.run([str(Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32'/'taskkill.exe'),'/PID',str(process.pid),'/T','/F'],
+                    stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                    timeout=5,creationflags=subprocess.CREATE_NO_WINDOW,check=False)
+            except (OSError,subprocess.TimeoutExpired):pass
+        if process.poll() is None:process.terminate()
+    try:process.wait(timeout=3)
+    except subprocess.TimeoutExpired:process.kill();process.wait()
 
 
 def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024, guard=None):
@@ -46,10 +72,7 @@ def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024, guard=None
             if len(data)>output_limit: raise MediaError('Rezultat prea mare')
             return data
         finally:
-            if p.poll() is None:
-                p.terminate()
-                try: p.wait(timeout=2)
-                except subprocess.TimeoutExpired: p.kill(); p.wait()
+            stop_process(p)
 
 
 def probe(path, ctx):

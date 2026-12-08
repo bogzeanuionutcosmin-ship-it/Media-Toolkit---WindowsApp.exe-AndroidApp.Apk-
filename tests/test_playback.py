@@ -32,6 +32,7 @@ class Playback(unittest.TestCase):
         self.assertEqual(pos,frames[-1][0]);self.assertEqual(identity(self.src),before)
         self.assertTrue(all(data.startswith(PPM_HEADER) and len(data)==len(PPM_HEADER)+FRAME_BYTES for _,data in frames))
         self.assertNotEqual(frames[0][1],frames[-1][1])
+        moved=self.src.with_name('moved.mp4');self.src.rename(moved);moved.rename(self.src)
     def test_cancel_stops_decoder(self):
         ctx=context();seen=[]
         def emit(t,data):
@@ -39,6 +40,7 @@ class Playback(unittest.TestCase):
         with self.assertRaises(Cancelled):
             play_preview(self.src,identity(self.src),0.,ctx,threading.Event(),emit)
         self.assertEqual(len(seen),1)
+        moved=self.src.with_name('moved.mp4');self.src.rename(moved);moved.rename(self.src)
     def test_source_change_never_starts_preview(self):
         before=identity(self.src);self.src.write_bytes(b'changed')
         with self.assertRaises(ValueError):play_preview(self.src,before,0.,context(),threading.Event(),lambda *_:None)
