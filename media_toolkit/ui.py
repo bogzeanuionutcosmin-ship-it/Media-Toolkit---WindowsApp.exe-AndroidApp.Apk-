@@ -3,12 +3,14 @@ from pathlib import Path
 import os
 import base64
 from queue import Queue, Empty, Full
+from threading import Event
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from .jobs import Worker, Cancelled
 from .modules import analyze
 from .files import Journal
 from .sorter import SortSession
+from .playback import play_preview, latest, ScopedPreview, PrefetchCancelled
 from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates, resume_duplicate_plan
 from .operations import convert, cut, frames, remux_candidate, enhance, ENCODERS, FILTERS
@@ -27,7 +29,7 @@ def state_dir():
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Media Toolkit — Windows development'); self.geometry('850x580'); self.minsize(680,480)
-        self.worker=Worker(); self.sort_updates=Queue(maxsize=1); self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
+        self.worker=Worker(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
         self.profile=tk.StringVar(value='Echilibrat'); self.working=tk.StringVar(value='Pregătit'); self.detail=tk.StringVar()
         self.style=ttk.Style(self)
         if 'clam' in self.style.theme_names(): self.style.theme_use('clam')
@@ -47,6 +49,8 @@ class App(tk.Tk):
         self.home(); self.after(150,self.poll)
 
     def clear(self):
+        if self.play_stop is not None:self.play_stop.set();self.play_stop=None
+        if self.prefetch_stop is not None:self.prefetch_stop.set();self.prefetch_stop=None
         self.sort_token+=1
         self.sort_undo=None
         for key in self.sort_keys:self.unbind(key)
@@ -104,16 +108,28 @@ class App(tk.Tk):
         key=tk.StringVar();folder=tk.StringVar()
         ttk.Label(right,text='Tastă (literă/cifră) și nume subfolder').pack(anchor='w')
         ttk.Entry(right,textvariable=key,width=5).pack(anchor='w');ttk.Entry(right,textvariable=folder).pack(fill='x')
+        prefetch_enabled=tk.BooleanVar(value=True);cache=[None]
         current={'root':None,'id':None,'busy':False,'image':None,'keys':set(),
-                 'identity':None,'duration':0.,'fps':0.,'position':0.,'kind':None}
+                 'identity':None,'duration':0.,'fps':0.,'position':0.,'kind':None,'path':None,'playing':False,'play_generation':0}
+        def stop_play():
+            if self.play_stop is not None:self.play_stop.set();self.play_stop=None
+            current['playing']=False;current['play_generation']+=1
+        def stop_prefetch():
+            if self.prefetch_stop is not None:self.prefetch_stop.set();self.prefetch_stop=None
         def enqueue(action,root=None,seconds=0.,scale=1.,metadata=None):
             if current['busy']:return
+            stop_play();stop_prefetch()
             root=root or current['root']
             if not root:return
             current['busy']=True
+            prefetch=Event();self.prefetch_stop=prefetch;want_prefetch=prefetch_enabled.get()
             def job(ctx):
                 if token!=self.sort_token and action is None:return 'Preview anterior abandonat'
                 payload={'error':'','row':None,'destinations':[],'total':0,'done':0,'image':None}
+                published=False
+                def publish():
+                    nonlocal published
+                    if token==self.sort_token:latest(self.sort_updates,(token,payload));published=True
                 try:
                     with SortSession(self.state_dir,root) as session:
                         session.load(ctx)
@@ -123,18 +139,24 @@ class App(tk.Tk):
                             except Cancelled:raise
                             except Exception as e:action_error=str(e)
                         if token!=self.sort_token:return 'Sesiune anterioară; preview abandonat'
-                        payload=session.preview(ctx,seconds,scale,metadata)
+                        payload=session.preview(ctx,seconds,scale,metadata,cached=cache[0])
                         if action_error:payload['error']=action_error+' · '+payload['error']
+                        publish()  # current preview arrives before prefetch
+                        if (want_prefetch and ctx.profile.name!='Economic' and not prefetch.is_set()
+                            and token==self.sort_token and not self.worker.snapshot().pending and payload['row']):
+                            try:
+                                next_row=session.next_pending(payload['row'][0])
+                                if next_row and (not cache[0] or cache[0].get('row')!=next_row):
+                                    upcoming=session.preview(ScopedPreview(ctx,prefetch),row=next_row)
+                                    if upcoming.get('image') and not upcoming.get('error'):cache[0]=upcoming
+                            except PrefetchCancelled:pass
                 except Cancelled as e:
-                    payload['error']=str(e)
+                    if not published:payload['error']=str(e)
                     raise
                 except Exception as e:
-                    payload['error']=str(e)
+                    if not published:payload['error']=str(e)
                 finally:
-                    if token==self.sort_token:
-                        try:self.sort_updates.get_nowait()
-                        except Empty:pass
-                        self.sort_updates.put_nowait((token,payload))
+                    if not published:publish()
                 return payload['error'] or 'Preview pregătit'
             if not self.submit('Media Sorter',job):current['busy']=False
         def load():
@@ -163,6 +185,48 @@ class App(tk.Tk):
         step_controls=ttk.Frame(left);step_controls.pack(pady=2)
         ttk.Button(step_controls,text='− cadru ~',command=lambda:reposition(-1/(current['fps'] or 25))).pack(side='left')
         ttk.Button(step_controls,text='+ cadru ~',command=lambda:reposition(1/(current['fps'] or 25))).pack(side='left')
+        def start_play():
+            if current['playing'] or current['busy'] or current['kind']!='video' or current['identity'] is None:return
+            stop_play();stop_prefetch();stop=Event();self.play_stop=stop
+            current['playing']=True;generation=current['play_generation']
+            path=current['path'];expected=current['identity'];position=current['position']
+            def job(ctx):
+                if stop.is_set() or token!=self.sort_token:return 'Redare oprită'
+                error='';lastpos=position
+                def emit(t,data):
+                    nonlocal lastpos
+                    lastpos=t
+                    if token==self.sort_token:latest(self.play_updates,(token,generation,t,data,''))
+                try:
+                    play_preview(path,expected,position,ctx,stop,emit)
+                except Cancelled:raise
+                except Exception as e:error=str(e)[:250]
+                finally:
+                    if token==self.sort_token:latest(self.play_updates,(token,generation,lastpos,None,error))
+                return error or 'Redare silențioasă oprită'
+            if not self.submit('Media Sorter · redare',job):stop_play()
+        ttk.Button(step_controls,text='Redă ▶',command=start_play).pack(side='left')
+        ttk.Button(step_controls,text='Pauză',command=stop_play).pack(side='left')
+        def consume_play():
+            if token!=self.sort_token:return
+            try:
+                t,g,pos,data,error=self.play_updates.get_nowait()
+                if t==token and g==current['play_generation'] and current['playing']:
+                    current['position']=min(pos,current['duration']) if current['duration'] else pos
+                    seek.set(f"{current['position']:.3f}")
+                    if data is None:
+                        current['playing']=False
+                        if error:caption.set(error)
+                    else:
+                        try:
+                            current['image']=tk.PhotoImage(data=data,format='PPM')
+                            image.configure(image=current['image'],text='')
+                            caption.set(f"{Path(current['path']).name} · {current['position']:.2f}/{current['duration']:.2f}s · preview silențios")
+                        except tk.TclError:stop_play();caption.set('Preview video indisponibil')
+            except Empty:pass
+            self.after(60,consume_play)
+        consume_play()
+
         zoom_box.bind('<<ComboboxSelected>>',lambda e:reposition(0.) if current['kind']=='photo' else zoom.set('1'))
         def add(create):
             root=current['root'];k=key.get().strip();name=folder.get().strip()
@@ -187,8 +251,10 @@ class App(tk.Tk):
         ttk.Button(controls,text='Delete (X)',command=lambda:move('x')).pack(side='left')
         self.sort_undo=lambda:enqueue(lambda session,ctx:session.undo(ctx))
         ttk.Button(controls,text='Undo (Z)',command=self.sort_undo).pack(side='left')
+        ttk.Checkbutton(right,text='Prefetch următorul (nu Economic)',variable=prefetch_enabled,
+                        command=lambda:stop_prefetch() if not prefetch_enabled.get() else None).pack(anchor='w')
         ttk.Button(right,text='Încarcă / reia sursa',command=load).pack(fill='x')
-        ttk.Label(right,text='Salt în clip, pas aproximativ după FPS și zoom foto. Redare continuă/audio, prefetch și editarea folderelor rămân de finalizat.',wraplength=320).pack(anchor='w')
+        ttk.Label(right,text='Redare video silențioasă, salt, pas aproximativ după FPS și zoom foto. Prefetch opțional; audio și editarea folderelor rămân de finalizat.',wraplength=320).pack(anchor='w')
         def keypress(event):
             if isinstance(event.widget,(ttk.Entry,tk.Entry,ttk.Combobox)):return
             k=event.char.lower()
@@ -202,7 +268,7 @@ class App(tk.Tk):
                 if t==token:
                     current['busy']=False;row=payload['row'];current['id']=row[0] if row else None
                     for field in ('identity','duration','fps','position'):current[field]=payload.get(field,0. if field!='identity' else None)
-                    current['kind']=row[2] if row else None
+                    current['kind']=row[2] if row else None;current['path']=row[1] if row else None
                     seek.set(f"{current['position']:.3f}");zoom.set(str(int(payload.get('zoom',1))))
                     meta=f" · {current['position']:.2f}/{current['duration']:.2f}s · {current['fps']:.2f} FPS" if current['kind']=='video' else ''
                     caption.set((Path(row[1]).name if row else 'Fără fișier disponibil')+f" · {payload['done']}/{payload['total']}"+meta+' · '+payload['error'])
@@ -343,6 +409,8 @@ class App(tk.Tk):
         self.after(150,self.poll)
 
     def on_close(self):
+        if self.play_stop is not None:self.play_stop.set()
+        if self.prefetch_stop is not None:self.prefetch_stop.set()
         self.worker.close()
         def wait():
             if self.worker.stopped: self.destroy()

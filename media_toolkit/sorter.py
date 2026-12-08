@@ -39,6 +39,8 @@ class SortSession:
         self.db.execute("INSERT OR REPLACE INTO config VALUES('scan_complete','1')");self._initialize_counts()
 
     def current(self):return self.db.execute("SELECT id,path,kind FROM items WHERE state='pending' ORDER BY id LIMIT 1").fetchone()
+    def next_pending(self,item):
+        return self.db.execute("SELECT id,path,kind FROM items WHERE state='pending' AND id>? ORDER BY id LIMIT 1",(item,)).fetchone()
     def _initialize_counts(self):
         total,done=self.db.execute("SELECT COUNT(*),COALESCE(SUM(CASE WHEN state!='pending' THEN 1 ELSE 0 END),0) FROM items").fetchone()
         self.db.executemany('INSERT OR REPLACE INTO config VALUES(?,?)',[('total',str(total)),('done',str(done))]);self.db.commit()
@@ -115,6 +117,8 @@ class SortSession:
                 raise ValueError('Folderul destinație nu mai este disponibil')
             kind='move';dest=available(folder/src.name)
         with Journal(self.state/'journal.sqlite3') as journal:
+            if self.current()!=row or identity(src)!=before:
+                raise ValueError('Selecția s-a schimbat înaintea mutării')
             floor=journal.db.execute('SELECT COALESCE(MAX(id),0) FROM operations').fetchone()[0]
             self._intent(item_id,kind,src,dest,before,floor)
             op=journal.move(src,dest,ctx,kind=kind,expected=before)
@@ -137,8 +141,16 @@ class SortSession:
                 self._change_state(item,'pending')
         else:self._change_state(item,'pending')
 
-    def preview(self,ctx,seconds=0.,zoom=1.,metadata=None):
-        row=self.current();data=None;error='';expected=None;duration=0.;fps=0.;position=0.
+    def preview(self,ctx,seconds=0.,zoom=1.,metadata=None,*,row=None,cached=None):
+        row=self.current() if row is None else row
+        if row and cached and cached.get('row')==row and seconds==0 and zoom==1 and cached.get('image') and not cached.get('error'):
+            ctx.check()
+            try:
+                if identity(row[1])==cached.get('identity'):
+                    total,done=self.totals()
+                    return dict(cached,total=total,done=done,destinations=self.destinations())
+            except (OSError,ValueError):pass
+        data=None;error='';expected=None;duration=0.;fps=0.;position=0.
         if row:
             try:
                 ctx.check();expected=identity(row[1])

@@ -18,3 +18,14 @@ class WindowsUi(unittest.TestCase):
                     app.open_module(name);app.update_idletasks();app.home();app.update_idletasks()
             finally:
                 app.worker.close();app.destroy()
+
+
+    def test_tk_accepts_raw_preview_ppm(self):
+        import tkinter as tk
+        from media_toolkit.playback import PPM_HEADER, FRAME_BYTES, WIDTH, HEIGHT
+        app=tk.Tk()
+        try:
+            app.withdraw()
+            preview=tk.PhotoImage(data=PPM_HEADER+bytes(FRAME_BYTES),format='PPM',master=app)
+            self.assertEqual((preview.width(),preview.height()),(WIDTH,HEIGHT))
+        finally:app.destroy()
