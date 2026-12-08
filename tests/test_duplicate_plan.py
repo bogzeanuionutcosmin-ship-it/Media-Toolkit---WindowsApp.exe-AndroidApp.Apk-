@@ -110,7 +110,7 @@ class FullAnalysis(unittest.TestCase):
         result=full_duplicates(self.root,self.state,'photo','Rapid',False,context())
         self.assertIn('probabile: 2',result)
         self.assertEqual(len(list((self.root/'Duplicate probabile').iterdir())),2)
-        self.assertEqual(len(list(self.state.glob('duplicate-plan-*.csv'))),1)
+        self.assertEqual(len(list(self.state.glob('duplicate-plan-*.csv'))),2)
 
     def test_quality_and_length_have_separate_roles(self):
         a=self.root/'long.mp4';b=self.root/'better.mkv'

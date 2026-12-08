@@ -72,7 +72,7 @@ def match(left,right,kind,threshold):
     intervals=[abs(b[0]-a[0]) for seq in (left,right) for a,b in zip(seq,seq[1:])]
     tolerance=min(2.0,max(.15,min(intervals,default=.15)*.6))
     best=None
-    for shift in (c[2] for c in candidates):
+    for shift in sorted({c[2] for c in candidates}):
         i0=j0=-1; ds=[]
         for i,j,dt,d in candidates:
             if i>i0 and j>j0 and abs(dt-shift)<=tolerance:

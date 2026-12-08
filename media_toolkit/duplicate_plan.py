@@ -17,7 +17,9 @@ from .catalog import Catalog
 from .duplicates import letters, existing_number
 from .engine import ffmpeg, find_tool, probe, MediaError
 from .files import Journal, digest, identity, occupied
-from .similarity import LEVELS, bands, signature, distance, match
+from .similarity import LEVELS, bands, distance, match
+from .visual_transforms import (sample, variants, paired_keys, plain_keys, sequence, CROPS,
+    CORNERS, corner_match, color_shift_match, coarse_rgb_error)
 
 
 def rich_samples(path, kind, duration, level, ctx):
@@ -40,18 +42,9 @@ def rich_samples(path, kind, duration, level, ctx):
                       '-pix_fmt', 'rgb24', '-threads', '1', '-'], ctx, timeout=25)
         if len(rgb) != 27*27*3:
             continue
-        gray = []
-        for y in range(9):
-            for x in range(9):
-                value = 0
-                for dy in range(3):
-                    for dx in range(3):
-                        j = ((y*3+dy)*27+x*3+dx)*3
-                        value += 77*rgb[j]+150*rgb[j+1]+29*rgb[j+2]
-                gray.append(value//(9*256))
-        s = signature(gray)
-        if s is not None:
-            output.append((t, *s, rgb))
+        frame = sample(t,rgb)
+        if frame is not None:
+            output.append(frame)
     return output
 
 
@@ -60,13 +53,18 @@ def color_error(a, b):
     return sum(abs(x-y) for x,y in zip(a[4],b[4])) / len(a[4])
 
 
-def strong_match(left, right, kind, level):
+def strong_match(left, right, kind, level, frame_check=None):
     """A stricter gate than candidate discovery; no guarantee of semantic identity."""
     if not left or not right:
         return False
     limit = min(8, LEVELS[level][1])
+    if frame_check is None:
+        if kind == 'photo':
+            frame_check=lambda a,b:distance(a,b)<=min(5,limit) and color_error(a,b)<=8
+        else:
+            frame_check=lambda a,b:distance(a,b)<=limit and color_error(a,b)<=9
     if kind == 'photo':
-        return distance(left[0],right[0]) <= min(5,limit) and color_error(left[0],right[0]) <= 8
+        return frame_check(left[0],right[0])
     for seq in (left,right):
         distinct=[]
         for a in seq:
@@ -77,10 +75,10 @@ def strong_match(left, right, kind, level):
     pairs = []
     for i,a in enumerate(left):
         for j,b in enumerate(right):
-            if distance(a,b) <= limit and color_error(a,b) <= 9:
+            if frame_check(a,b):
                 pairs.append((i,j,a[0]-b[0]))
     needed = max(3, math.ceil(min(len(left),len(right))*.45))
-    for _,_,shift in pairs:
+    for shift in sorted({dt for _,_,dt in pairs}):
         i0=j0=-1
         chosen=[]
         for i,j,dt in pairs:
@@ -95,6 +93,70 @@ def strong_match(left, right, kind, level):
             if len(distinct)>=3:
                 return True
     return False
+
+
+def candidate_hints(db,sig,transformed,ctx,dense=False):
+    """Bounded candidate map: (side, fixed transform). Saturation retains files."""
+    hints={}
+    def query(table,keys,name,side):
+        for band,value in sorted(keys):
+            ctx.check()
+            if table=='bands':
+                rows=db.execute("SELECT item,'plain' FROM bands WHERE band=? AND value=? LIMIT 129",(band,value)).fetchall()
+            else:
+                rows=db.execute('SELECT item,variant FROM transform_bands WHERE variant=? AND band=? AND value=? LIMIT 129',(name,band,value)).fetchall()
+            if len(rows)>128:return False
+            for item,variant in rows:
+                if item not in hints and len(hints)>=128:return False
+                hint=('right',variant) if side=='right' else (side,name)
+                hints.setdefault(item,set()).add(hint)
+        return True
+    raw=paired_keys(sig)
+    if not query('transform_bands',raw,'plain','plain'):return {},True
+    # A single shared 16-bit band becomes noisy with many representatives.
+    # In large collections require paired-band evidence for all discovery.
+    if not dense and not query('bands',plain_keys(sig),'plain','plain'):return {},True
+    # Query transformed current frames against stored plain keys. A crop can
+    # happen in either source order, so also query raw against stored crops.
+    for name,frames in transformed.items():
+        for band,value in sorted(paired_keys(frames)):
+            ctx.check()
+            rows=db.execute("SELECT item FROM transform_bands WHERE variant='plain' AND band=? AND value=? LIMIT 129",(band,value)).fetchall()
+            if len(rows)>128:return {},True
+            for (item,) in rows:
+                if item not in hints and len(hints)>=128:return {},True
+                hints.setdefault(item,set()).add(('left',name))
+        if name.startswith('crop-') and not query('transform_bands',raw,name,'right'):
+            return {},True
+    return hints,False
+
+
+def compare_candidate(sig,previous,transformed,hints,kind,level,ctx):
+    # Preserve the stricter direct comparison, then check only transformations
+    # supported by index hits, never arbitrary per-frame orientation changes.
+    if strong_match(sig,previous,kind,level):return 1,'plain'
+    weak=None
+    for side,name in sorted(hints):
+        ctx.check()
+        if side=='plain':continue
+        left,right=(transformed[name],previous) if side=='left' else (sig,sequence(previous,name,ctx))
+        if name.startswith('crop-'):
+            # Downsampling before a crop loses some information. Use a
+            # conservative RGB gate and slightly wider hash radius.
+            check=lambda a,b:distance(a,b)<=8 and color_error(a,b)<=15 and coarse_rgb_error(a,b)<=8
+            if strong_match(left,right,kind,level,check):return 1,side+':'+name
+        elif strong_match(left,right,kind,level):return 1,side+':'+name
+        if weak is None and match(left,right,kind,LEVELS[level][1]):weak=side+':'+name
+    # Local overlays and color changes are intrinsically ambiguous; report
+    # stronger review evidence but do not move on these gates alone.
+    if ('plain','plain') in hints:
+        for corner in CORNERS:
+            ctx.check()
+            if strong_match(sig,previous,kind,level,lambda a,b:corner_match(a,b,corner)):
+                return 0,'review:corner-'+corner
+        if strong_match(sig,previous,kind,level,color_shift_match):return 0,'review:color-shift'
+        if match(sig,previous,kind,LEVELS[level][1]):weak=weak or 'plain'
+    return (0,weak) if weak else None
 
 
 def in_order(db, group, candidate):
@@ -146,7 +208,9 @@ def analyze_index(index, kind, level, ctx, total):
       CREATE TABLE frames(item INTEGER,t REAL,h TEXT,mean INTEGER,spread INTEGER,rgb BLOB);
       CREATE INDEX frames_by_item ON frames(item);
       CREATE TABLE bands(band INTEGER,value INTEGER,item INTEGER,PRIMARY KEY(band,value,item)) WITHOUT ROWID;
-      CREATE TABLE edges(a INTEGER,b INTEGER,strong INTEGER,PRIMARY KEY(a,b)) WITHOUT ROWID;
+      CREATE TABLE transform_bands(variant TEXT,band INTEGER,value INTEGER,item INTEGER,
+      PRIMARY KEY(variant,band,value,item)) WITHOUT ROWID;
+      CREATE TABLE edges(a INTEGER,b INTEGER,strong INTEGER,evidence TEXT,PRIMARY KEY(a,b)) WITHOUT ROWID;
       CREATE INDEX edges_by_b ON edges(b,strong,a);
       CREATE TEMP TABLE candidates AS SELECT size FROM media GROUP BY size HAVING COUNT(*)>1;
       CREATE INDEX temp.candidate_size ON candidates(size);''')
@@ -195,25 +259,24 @@ def analyze_index(index, kind, level, ctx, total):
             # Rate is a heuristic, not a perceptual quality measurement.
             rate=size/duration if duration else size
             db.execute('UPDATE details SET pixels=?,duration=?,fps=?,rate=? WHERE rep=?',(pixels,duration,fps,rate,item))
-            candidates=set();saturated=False
-            for _,h,_,_,_ in sig:
-                for band,value in bands(h):
-                    hits=db.execute('SELECT item FROM bands WHERE band=? AND value=? LIMIT 129',(band,value)).fetchall()
-                    if len(hits)>128:saturated=True
-                    for (candidate,) in hits[:128]:
-                        if len(candidates)<128:candidates.add(candidate)
-                        elif candidate not in candidates:saturated=True
+            transformed=variants(sig,level,ctx)
+            candidates,saturated=candidate_hints(db,sig,transformed,ctx,dense=reps>512)
             if saturated:db.execute('UPDATE details SET saturated=1 WHERE id=?',(item,))
-            for candidate in sorted(candidates) if not saturated else ():
+            for candidate,hints in sorted(candidates.items()):
                 ctx.check()
                 previous=[(t,int(h,16),m,sp,rgb) for t,h,m,sp,rgb in db.execute(
                     'SELECT t,h,mean,spread,rgb FROM frames WHERE item=? ORDER BY t',(candidate,))]
-                strong=not saturated and strong_match(sig,previous,kind,level)
-                weak=strong or (not saturated and match(sig,previous,kind,LEVELS[level][1]))
-                if weak:db.execute('INSERT INTO edges VALUES(?,?,?)',(candidate,item,int(bool(strong))))
+                evidence=compare_candidate(sig,previous,transformed,hints,kind,level,ctx)
+                if evidence:db.execute('INSERT INTO edges VALUES(?,?,?,?)',(candidate,item,*evidence))
             for t,h,m,sp,rgb in sig:
                 db.execute('INSERT INTO frames VALUES(?,?,?,?,?,?)',(item,t,f'{h:032x}',m,sp,rgb))
-                db.executemany('INSERT OR IGNORE INTO bands VALUES(?,?,?)',((band,value,item) for band,value in bands(h)))
+            if reps<=512:
+                db.executemany('INSERT OR IGNORE INTO bands VALUES(?,?,?)',((band,value,item) for band,value in plain_keys(sig)))
+            # Store plain/crop keys only; the seven orientation variants are
+            # reversible and need no persistent per-variant index entries.
+            for name,frames in [('plain',sig),*((name,transformed[name]) for name in CROPS[level])]:
+                db.executemany('INSERT OR IGNORE INTO transform_bands VALUES(?,?,?,?)',
+                               ((name,band,value,item) for band,value in paired_keys(frames)))
         except (OSError,ValueError,MediaError) as e:
             # Unsupported or inaccessible does not mean corrupt. Preserve originals.
             db.execute("UPDATE details SET status='held',error=? WHERE rep=?",(str(e),item))
@@ -229,14 +292,14 @@ def plan_moves(index, plan, root, kind, ctx):
       CREATE TABLE moves(id INTEGER PRIMARY KEY,family INTEGER,src TEXT,dst TEXT,ident TEXT,
         category TEXT,status TEXT,error TEXT DEFAULT '',operation INTEGER);
       CREATE INDEX moves_family ON moves(family,id);
-      CREATE TABLE candidates(source TEXT,candidate TEXT,strong INTEGER);
+      CREATE TABLE candidates(source TEXT,candidate TEXT,strong INTEGER,evidence TEXT);
       CREATE TABLE scan_errors(path TEXT,error TEXT);''')
     plan.execute("INSERT INTO run VALUES('status','planning')")
     plan.execute("INSERT INTO run VALUES('root',?)",(str(root),))
     plan.execute("INSERT INTO run VALUES('kind',?)",(kind,))
     for row in db.execute('SELECT path,error FROM errors'):plan.execute('INSERT INTO scan_errors VALUES(?,?)',row)
-    for row in db.execute('SELECT l.path,r.path,e.strong FROM edges e JOIN media l ON l.id=e.a JOIN media r ON r.id=e.b'):
-        ctx.check();plan.execute('INSERT INTO candidates VALUES(?,?,?)',row)
+    for row in db.execute('SELECT l.path,r.path,e.strong,e.evidence FROM edges e JOIN media l ON l.id=e.a JOIN media r ON r.id=e.b'):
+        ctx.check();plan.execute('INSERT INTO candidates VALUES(?,?,?,?)',row)
     for (family,count,reps) in db.execute('SELECT family,COUNT(*),COUNT(DISTINCT rep) FROM details GROUP BY family ORDER BY family'):
         ctx.check()
         number+=1
@@ -321,7 +384,7 @@ def apply_plan(plan, state, ctx):
     plan.execute("UPDATE run SET value='finished' WHERE key='status'");plan.commit()
 
 
-def full_duplicates(root,state,kind,level,recursive,ctx):
+def full_duplicates(root,state,kind,level,recursive,ctx,*,apply=True):
     if level not in LEVELS or kind not in ('photo','video'):raise ValueError('Mod necunoscut')
     find_tool('ffmpeg');find_tool('ffprobe')
     root=Path(root).absolute();state=Path(state);state.mkdir(parents=True,exist_ok=True)
@@ -334,21 +397,26 @@ def full_duplicates(root,state,kind,level,recursive,ctx):
             analyze_index(index,kind,level,ctx,total)
             plan_moves(index,plan,root,kind,ctx)
         plan.execute("INSERT INTO run VALUES('level',?)",(level,));plan.commit()
-        apply_plan(plan,state,ctx)
+        if apply:apply_plan(plan,state,ctx)
         report=Path(name).with_suffix('.csv')
         try:
             with report.open('x',encoding='utf-8-sig',newline='') as stream:
                 writer=csv.writer(stream)
                 writer.writerow(['original','destinație','categorie','stare','eroare','operațiune Undo'])
                 writer.writerows(plan.execute('SELECT src,dst,category,status,error,operation FROM moves ORDER BY id'))
-            report_note=f' Raport CSV: {report}'
+            candidates_report=Path(name).with_name(Path(name).stem+'-candidates.csv')
+            with candidates_report.open('x',encoding='utf-8-sig',newline='') as stream:
+                writer=csv.writer(stream)
+                writer.writerow(['sursă','candidat','confirmare vizuală','dovadă'])
+                writer.writerows(plan.execute('SELECT source,candidate,strong,evidence FROM candidates'))
+            report_note=f' Rapoarte CSV: {report} | {candidates_report}'
         except OSError as e:
             report_note=f' Raport CSV indisponibil ({e}); planul SQLite rămâne.'
-        counts=dict(plan.execute("SELECT category,COUNT(*) FROM moves WHERE status='moved' GROUP BY category"))
+        counts=dict(plan.execute('SELECT category,COUNT(*) FROM moves WHERE status=? GROUP BY category',('moved' if apply else 'planned',)))
         held=plan.execute("SELECT COUNT(*) FROM moves WHERE status='held'").fetchone()[0]
         errors=plan.execute('SELECT COUNT(*) FROM scan_errors').fetchone()[0]
-        return (f"Exacte: {counts.get('exact',0)}; probabile: {counts.get('probable',0)}; "
-                f"redenumite: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; "
+        return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; probabile: {counts.get('probable',0)}; "
+                f"{'redenumite' if apply else 'redenumiri propuse'}: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; "
                 f"nemodificate/neconfirmate: {held}; erori scanare: {errors}. Plan și rezultate: {name}." + report_note)
     finally:
         plan.close()

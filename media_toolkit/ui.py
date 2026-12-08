@@ -9,7 +9,6 @@ from .jobs import Worker
 from .modules import analyze
 from .files import Journal
 from .sorter import SortSession
-from .similarity import scan_visual
 from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates
 from .operations import convert, cut, frames, remux_candidate, enhance, ENCODERS, FILTERS
@@ -165,7 +164,7 @@ class App(tk.Tk):
         source=tk.StringVar(); recursive=tk.BooleanVar(value=False); depth=tk.StringVar(value='Medie')
         self.path_field('Folder sursă',source,True)
         ttk.Checkbutton(self.body,text='Include subfolderele (opțional)',variable=recursive).pack(anchor='w')
-        ttk.Label(self.body,text='Analiză completă: SHA-256, verificare vizuală conservatoare, numerotare și mutare cu Undo. Candidații ambigui rămân pe loc. Funcție în validare; începe cu o copie de test.',wraplength=620).pack(anchor='w',pady=10)
+        ttk.Label(self.body,text='Analiză completă: SHA-256, verificare vizuală cu oglindire, rotație și crop central, numerotare și mutare cu Undo. Candidații ambigui rămân pe loc. Funcție în validare; începe cu o copie de test.',wraplength=620).pack(anchor='w',pady=10)
         def begin():
             src=source.get().strip(); rec=recursive.get(); kind='video' if name=='Duplicate Video' else 'photo'
             if not src: messagebox.showwarning('Media Toolkit','Alege sursa.');return
@@ -182,8 +181,8 @@ class App(tk.Tk):
         def visual():
             src=source.get().strip();rec=recursive.get();level=depth.get();kind='video' if name=='Duplicate Video' else 'photo'
             if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
-            self.submit(name+' · analiză vizuală',lambda ctx:scan_visual(Path(src),self.state_dir,kind,level,rec,ctx))
-        ttk.Button(self.body,text='Raport vizual preliminar (fără mutare)',command=visual).pack(anchor='w')
+            self.submit(name+' · analiză vizuală',lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx,apply=False))
+        ttk.Button(self.body,text='Raport complet (fără mutare)',command=visual).pack(anchor='w')
 
     def transform_screen(self,name):
         self.clear();ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
