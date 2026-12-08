@@ -15,3 +15,5 @@ Ramură de lucru: `main`. Proiect independent de alte aplicații.
 ## Dezvoltare Windows
 
 [Checkpoint Windows](docs/WINDOWS_IMPLEMENTATION.md). Pornire din sursă cu Python 3.12: `python -m media_toolkit`. FFmpeg și ffprobe se instalează local sau se plasează în `tools/`. Teste: `python -m unittest discover -s tests -v`.
+
+Pentru pachetul de dezvoltare, diagnosticul PC și configurarea offline a instrumentelor: [ghid Windows portabil](docs/WINDOWS_PORTABLE.md).

@@ -1,6 +1,6 @@
 # Media Toolkit — plan preliminar de validare
 
-2026-12-08. Acest document definește teste de acceptare propuse pentru cerințele aprobate; **niciun test nu a fost încă executat**. Pragurile cantitative se aprobă după măsurarea hardware-ului țintă.
+2026-12-08. Acest document definește criteriile de acceptare pentru cerințele aprobate. Regresiile executate, rezultatele și limitele lor sunt consemnate în [checkpoint-ul Windows](WINDOWS_IMPLEMENTATION.md) și [jurnalul de progres](DECISIONS_AND_PROGRESS.md). **Acceptarea finală pe hardware-ul țintă nu este încă realizată.** Pragurile cantitative se aprobă după măsurarea hardware-ului țintă.
 
 ## Fixture-uri
 Generează media originale/sintetice licențiate, cu rezultate cunoscute: clipuri identice binar, recodate, trunchiate, secvențe parțial comune, crop/rotation/mirror/culoare/watermark, rezoluții și FPS diferite, fotografii modificate, fișiere unice asemănătoare fără a fi duplicate. Formate suportate și nesuportate, media cu/pierdut audio, VFR, container/index defect/trunchiat, imagini corupte, fișiere ne-media, fișiere fără permisiune, denumiri unicode/lungi și coliziuni. Nicio utilizare de media privată fără consimțământ.
@@ -28,7 +28,7 @@ Generează media originale/sintetice licențiate, cu rezultate cunoscute: clipur
 - Windows: i7-870/24 GB/GT 420 sau test echivalent, apoi test real pe PC-ul țintă; compatibilitatea binarelor și fallback CPU. Android: permisiuni, SAF, fișiere mari, lifecycle/background, interacțiuni tactile, temperatură, baterie, stocare și oprire.
 - Teste offline, fără rețea și fără servicii plătite. Audit licențe, vulnerabilități, artefacte de instalare/upgrade și integritate.
 
-## Etape ulterioare (propunere, fără autorizație de implementare)
+## Etape de dezvoltare și acceptare (Windows autorizat; Android și release rămân amânate)
 P0: finalizarea specificației și deciziilor deschise, audit hardware/tehnologii/licențe, benchmark de fezabilitate.
 P1: motor comun, jurnal fișiere/undo, scanare incrementală, UI de bază, coadă și profiluri.
 P2: Duplicate Video/Photo, Media Sorter, File Analyzer.

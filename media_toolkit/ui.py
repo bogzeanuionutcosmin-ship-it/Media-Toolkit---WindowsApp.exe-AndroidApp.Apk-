@@ -23,6 +23,7 @@ from .video_cut import make_index, preview_frame, cut_indexed, auto_trim, frame_
 from .intro import scan_intros, apply_intro_plan
 from .converter import FORMATS, QUALITY, Options
 from .conversion_queue import ConversionQueue
+from .diagnostics import doctor_report
 
 MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Photo','Identificare fotografii duplicate'),
            ('Media Sorter','Sortare prin previzualizare'),('Video Converter','Conversie video'),
@@ -68,7 +69,8 @@ class App(tk.Tk):
         for child in self.body.winfo_children(): child.destroy()
 
     def home(self):
-        self.clear(); ttk.Label(self.body,text='Alege modulul',style='Subtitle.TLabel').grid(row=0,column=0,columnspan=2,sticky='w',pady=8)
+        self.clear(); ttk.Label(self.body,text='Alege modulul',style='Subtitle.TLabel').grid(row=0,column=0,sticky='w',pady=8)
+        ttk.Button(self.body,text='Diagnostic PC / FFmpeg',command=lambda:self.submit('Diagnostic PC',lambda ctx:doctor_report(self.state_dir,ctx))).grid(row=0,column=1,sticky='e',pady=8)
         for i,(name,desc) in enumerate(MODULES):
             box=ttk.Frame(self.body,padding=7,relief='ridge'); box.grid(row=1+i//2,column=i%2,sticky='nsew',padx=4,pady=4)
             ttk.Button(box,text=name,command=lambda n=name:self.open_module(n)).pack(fill='x')

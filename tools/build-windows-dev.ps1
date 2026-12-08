@@ -1,0 +1,66 @@
+# Development artifact only. No FFmpeg download or redistribution.
+param(
+    [string]$Python = "python",
+    [switch]$SkipSourceTests
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'Build-ul trebuie rulat pe Windows.' }
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Push-Location $root
+try {
+    & $Python -c "import sys; assert sys.version_info[:2] == (3,12), 'Python 3.12 required'"
+    if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 indisponibil.' }
+    if (-not $SkipSourceTests) {
+        & $Python -m unittest discover -s tests -v
+        if ($LASTEXITCODE -ne 0) { throw 'Testele sursei au esuat.' }
+    }
+    & $Python -m compileall -q media_toolkit tests launch.py
+    if ($LASTEXITCODE -ne 0) { throw 'Compilarea sursei a esuat.' }
+    & $Python -m PyInstaller --noconfirm --clean --windowed --onedir --name MediaToolkit launch.py
+    if ($LASTEXITCODE -ne 0) { throw 'PyInstaller a esuat.' }
+
+    $bundle = (Resolve-Path 'dist/MediaToolkit').Path
+    $exe = Join-Path $bundle 'MediaToolkit.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'EXE lipseste.' }
+    Copy-Item -LiteralPath 'docs/WINDOWS_PORTABLE.md' -Destination (Join-Path $bundle 'README-WINDOWS.md')
+    $localTools = Join-Path $bundle 'tools'
+    New-Item -ItemType Directory -Path $localTools -Force | Out-Null
+    'Local matching FFmpeg and ffprobe binaries may be placed here; FFplay is optional. No third-party media binaries included in this development artifact.' |
+        Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
+
+    # Execute the actual frozen app, not the source interpreter.
+    $report = Join-Path ([System.IO.Path]::GetTempPath()) ('media-toolkit-frozen-' + [Guid]::NewGuid().ToString('N') + '.json')
+    try {
+        $p = Start-Process -FilePath $exe -ArgumentList @('--doctor', ('"' + $report + '"'), 'Economic') -PassThru -Wait
+        if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $report -PathType Leaf)) {
+            throw ('Frozen diagnostic failed (exit ' + $p.ExitCode + ').')
+        }
+        $r = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+        if (-not $r.ready -or -not $r.system.frozen -or $r.smoke.frames -ne 50 -or $r.smoke.status -ne 'pass') {
+            throw 'Frozen diagnostic result is not a verified synthetic CPU pass.'
+        }
+        Write-Host ('Frozen diagnostic PASS; encode+verify seconds: ' + $r.smoke.encode_and_verify_seconds)
+    } finally {
+        if (Test-Path -LiteralPath $report -PathType Leaf) { Remove-Item -LiteralPath $report }
+    }
+    $files = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName | ForEach-Object {
+        [ordered]@{
+            path = $_.FullName.Substring($bundle.Length + 1).Replace('\','/')
+            bytes = $_.Length
+            sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    })
+    $commit = (& git rev-parse HEAD)
+    if ($LASTEXITCODE -ne 0) { throw 'Git commit unavailable.' }
+    $manifest = [ordered]@{
+        schema = 1
+        artifact = 'development-not-release'
+        commit = [string]$commit
+        ffmpeg_included = $false
+        frozen_doctor = 'pass'
+        files = $files
+    }
+    $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $bundle 'manifest.sha256.json') -Encoding UTF8
+    Write-Host ('Development bundle (not release): ' + $bundle)
+} finally { Pop-Location }

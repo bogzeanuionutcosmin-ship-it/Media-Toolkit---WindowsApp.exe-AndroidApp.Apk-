@@ -1,0 +1,46 @@
+# Media Toolkit — pachet Windows de dezvoltare, nu release
+
+**Windows înainte de Android.** Pachetul curent este pentru testare, nu versiunea finală. Validarea GitHub Actions pe Windows nu înlocuiește verificarea i7-870 / 24 GB / GT 420 și a versiunii Windows efectiv instalate.
+
+## Configurare pentru utilizare locală, offline
+
+1. Extrage întregul folder al artefactului `MediaToolkit-Windows-dev`; nu extrage numai `MediaToolkit.exe`. Biblioteca Python/Tk și celelalte fișiere ale aplicației sunt în pachetul onedir.
+2. FFmpeg și ffprobe compatibile trebuie să existe deja pe PC. Folosește o distribuție de încredere, cu proveniența și licențele ei; preferă aceeași versiune/build pentru toate executabilele. Le poți plasa ca `tools/ffmpeg.exe` și `tools/ffprobe.exe`, împreună cu DLL-urile corespunzătoare dacă build-ul le necesită, sau le poți instala în PATH. `ffplay.exe` este opțional pentru redare cu sunet. Aplicația nu descarcă automat binare și nu necesită servicii online pentru operațiile media.
+3. Pornește `MediaToolkit.exe`, alege **Economic** și apoi **Diagnostic PC / FFmpeg**. Raportul JSON rămâne local în directorul de stare MediaToolkit; verifică mesajul din bara de progres. Testează întâi pe o copie a sursei, nu pe arhiva unică.
+
+### Diagnostic fără GUI
+
+În PowerShell, din folderul pachetului, folosește un nume de raport nou:
+
+```powershell
+$report = Join-Path $PWD ('diagnostic-' + [Guid]::NewGuid().ToString('N') + '.json')
+$p = Start-Process -FilePath (Join-Path $PWD 'MediaToolkit.exe') -ArgumentList @('--doctor', ('"' + $report + '"'), 'Economic') -Wait -PassThru
+Get-Content -LiteralPath $report -Raw
+$p.ExitCode
+```
+
+Cod 0: trecere test sintetic CPU H.264/AAC (640×360, 50 cadre, 2 secunde). Cod 2: test blocat/eșuat sau imposibilitate de a scrie raportul. Nu se citesc videoclipuri, fotografii ori foldere personale și nu se transmite raportul. Raportul include platforma, informații sistem, căile/versiunile instrumentelor, capabilități declarate și timpi ai fixture-ului. Nu este dovadă de compatibilitate cu orice codec, GPU sau de performanță pe colecții reale. FFplay absent nu blochează testul de bază.
+
+Opțional, verifică integritatea pachetului după extragere comparând SHA-256 ale fișierelor cu `manifest.sha256.json`. Manifestul este inventar de integritate al artefactului, nu semnătură digitală autenticată.
+
+## Compilare privată din sursă
+
+Constructorul local necesită Python 3.12, Git, PyInstaller 6.12.0, FFmpeg și ffprobe funcționale:
+
+```powershell
+python -m pip install pyinstaller==6.12.0
+powershell -NoProfile -File tools/build-windows-dev.ps1
+```
+
+Scriptul rulează testele sursei, compilează onedir, verifică executabilul real prin diagnostic sintetic și generează manifestul. CI poate evita repetarea suitei deja trecute folosind `-SkipSourceTests`. Nu publică și nu instalează nimic pe PC în mod automat.
+
+## Dependențe și distribuție
+
+Pachetul de dezvoltare **nu include FFmpeg/ffprobe/ffplay**; acestea se configurează separat. Pentru un pachet final complet, verifică versiunea și configurația build-ului ales, licențele sale și ale bibliotecilor, obligațiile privind codul sursă corespunzător și notificările/licențele de distribuție. Nu presupune că orice build gratuit este redistribuibil în aceleași condiții. Verifică și licențele Python/Tk/PyInstaller și codec/patente pentru distribuția vizată.
+
+Documentație primară:
+- FFmpeg: https://ffmpeg.org/legal.html și https://ffmpeg.org/doxygen/trunk/md_LICENSE.html
+- Python 3.12 pe Windows: https://docs.python.org/3.12/using/windows.html
+- PyInstaller onedir: https://pyinstaller.org/en/latest/operating-mode.html
+
+Nu se promite suport pentru o versiune Windows sau CPU neconfirmată doar pe baza documentației Python. Nu se lansează un EXE final sau un APK înainte de acceptarea aplicabilă.

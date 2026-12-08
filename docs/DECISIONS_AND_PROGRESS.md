@@ -104,3 +104,6 @@ Media Sorter gains persistent per-source configurable action shortcuts, collisio
 
 ### Windows checkpoint — milestone 21
 Milestone 20 hosted 48016464622 passed 141/141 and dev EXE. Sorter now exposes optional exact PTS-based frame navigation with one temporary disk index and scoped retirement; FFplay provides optional synchronized audio/video in a separate window, stopped before sort mutations. Six focused local tests passed; actual audio hardware, full/native regression and packaging remain required. See [milestone 21](WINDOWS_IMPLEMENTATION.md).
+
+### Windows checkpoint — milestone 22
+Added offline source/frozen doctor command and UI, synthetic CPU encode/decode and actual dependency/capability report; Windows dev build script now verifies frozen EXE and creates SHA-256 manifest. Local FFmpeg setup guide and validation plan updated. No third-party media binaries redistributed, no release. Five focused diagnostic tests pass; native/frozen validation pending. Milestone 21 full local 144 pass / 3 native skips. See [milestone 22](WINDOWS_IMPLEMENTATION.md) and [portable guide](WINDOWS_PORTABLE.md).
