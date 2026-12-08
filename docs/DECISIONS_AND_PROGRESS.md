@@ -85,3 +85,6 @@ Hosted milestone 14 follow-up 48005211026 passed 93/93 and built dev EXE. Frame 
 
 ### Windows checkpoint — milestone 16
 Milestone 15 hosted 48006557722 passed 99/99 and built dev EXE. Thumbnail Fixer now uses bounded native Shell thumbnail-only probe, confirmed remux/opt-in compatibility encode, verified originals/fixate and journal. Repair diagnoses confirmed damage vs uncertainty, staged tolerant remux/recode/audio/frames, optional local Untrunc reference adapter (actual tool not installed/tested), and shared Corupte with undo. Local 106 passed / 3 native skips. See [milestone 16](WINDOWS_IMPLEMENTATION.md). Native validation pending; Windows/real Explorer acceptance still outstanding.
+
+### Windows checkpoint — milestone 17
+Milestone 16 hosted run 48007168348 passed 109/109 and built dev EXE (actual Shell probe passed). Enhance now offers composable CPU filters, stabilization, resolution/FPS and optional constrained motion interpolation, bounded comparative preview and staged decoded verification; source remains untouched. Five focused real-media tests passed locally. Conventional filters only; no AI/GPU or target-PC validation. See [milestone 17](WINDOWS_IMPLEMENTATION.md). Outstanding Windows acceptance and remaining module/queue gaps are documented. No Android or release.

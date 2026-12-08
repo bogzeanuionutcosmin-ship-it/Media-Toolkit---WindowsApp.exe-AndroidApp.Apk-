@@ -53,12 +53,4 @@ def remux_candidate(src,destination,ctx,repair=False):
     return f'Candidat {dest}; verificarea completă a '+('recuperării' if repair else 'miniaturii')+' rămâne necesară.'
 
 
-FILTERS={'Reducere zgomot':'hqdn3d=4:3:6:4.5','Claritate':'unsharp=5:5:0.8:5:5:0','Contrast și lumină':'eq=contrast=1.08:brightness=0.02:saturation=1.03'}
-
-
-def enhance(src,destination,filter_name,ctx,preview=False):
-    src=Path(src); dest=output_name(destination,src,'_Preview' if preview else '_Enhanced','mp4')
-    if filter_name not in FILTERS:raise ValueError('Filtru necunoscut')
-    args=['-map','0:v:0','-map','0:a?','-vf',FILTERS[filter_name],*encoding('mp4',ctx)]
-    if preview:args+=['-t','5']
-    return str(transform(src,dest,args,ctx))
+from .video_enhance import enhance, FILTERS

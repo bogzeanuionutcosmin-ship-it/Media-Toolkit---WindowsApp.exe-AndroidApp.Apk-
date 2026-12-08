@@ -13,7 +13,8 @@ from .sorter import SortSession
 from .playback import play_preview, latest, ScopedPreview, PrefetchCancelled
 from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates, resume_duplicate_plan
-from .operations import convert, frames, enhance, FILTERS
+from .operations import convert, frames
+from .video_enhance import EnhanceOptions,enhance_video
 from .thumbnail import fix_thumbnails
 from .video_repair import repair
 from .video_cut import make_index, preview_frame, cut_indexed, auto_trim, frame_ranges
@@ -74,6 +75,7 @@ class App(tk.Tk):
         if name=='File Analyzer': self.analyzer()
         elif name=='Media Sorter': self.sorter()
         elif name=='Video Cut': self.cut_screen()
+        elif name=='Video Enhance': self.enhance_screen()
         elif name in ('Duplicate Video','Duplicate Photo'): self.duplicate(name)
         else: self.transform_screen(name)
 
@@ -480,6 +482,87 @@ class App(tk.Tk):
         ttk.Button(self.body,text='Aplică plan aprobat…',command=apply).pack(anchor='w',pady=4)
         ttk.Label(self.body,text='Eșantionare 2 cadre/secundă, limită 3–60 s. Limita comună este conservatoare, poate lăsa o fracțiune de intro; modelul trebuie confirmat manual. Nu detectează toate intro-urile.',wraplength=630).pack(anchor='w')
 
+    def enhance_screen(self):
+        self.clear();token=self.sort_token
+        ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
+        ttk.Label(self.body,text='Video Enhance',style='Title.TLabel').pack(anchor='w')
+        source=tk.StringVar();dest=tk.StringVar(value=str(Path.home()/'Desktop'/'Media Toolkit Results'))
+        self.path_field('Fișier sursă',source);self.path_field('Destinație',dest,True)
+        split=ttk.Frame(self.body);split.pack(fill='both',expand=True)
+        sidebar=tk.Canvas(split,width=280,height=200,highlightthickness=0);sidebar.pack(side='left',fill='y')
+        scroll=ttk.Scrollbar(split,orient='vertical',command=sidebar.yview);scroll.pack(side='left',fill='y')
+        sidebar.configure(yscrollcommand=scroll.set)
+        controls=ttk.Frame(sidebar,padding=3);item=sidebar.create_window(0,0,window=controls,anchor='nw')
+        controls.bind('<Configure>',lambda e:sidebar.configure(scrollregion=sidebar.bbox('all')))
+        sidebar.bind('<Configure>',lambda e:sidebar.itemconfigure(item,width=e.width))
+        right=ttk.Frame(split);right.pack(side='right',fill='both',expand=True)
+        pics=ttk.Frame(right);pics.pack(fill='both',expand=True)
+        before_label=ttk.Label(pics,text='Înainte');before_label.pack(side='left',fill='both',expand=True)
+        after_label=ttk.Label(pics,text='După');after_label.pack(side='right',fill='both',expand=True)
+        status=tk.StringVar(value='Preview comparativ, maximum 5 secunde')
+        ttk.Label(right,textvariable=status,wraplength=430).pack(fill='x')
+        opts={}
+        for key,label,default,levels in (
+            ('denoise','Reducere zgomot','0',True),('deblock','Artefacte compresie','0',True),('sharpen','Claritate','1',True),
+            ('brightness','Luminozitate','0',False),('contrast','Contrast','1',False),('saturation','Saturație','1',False),
+            ('gamma','Gamma','1',False),('height','Înălțime țintă px','',False),('fps','FPS țintă','',False),
+            ('start','Poziție preview s','0',False)):
+            var=tk.StringVar(value=default);opts[key]=var;row=ttk.Frame(controls);row.pack(fill='x',pady=1)
+            ttk.Label(row,text=label).pack(side='left')
+            if levels:ttk.Combobox(row,textvariable=var,values=('0','1','2','3'),state='readonly',width=6).pack(side='right')
+            else:ttk.Entry(row,textvariable=var,width=9).pack(side='right')
+        stabilization=tk.BooleanVar(value=False);motion=tk.BooleanVar(value=False)
+        ttk.Checkbutton(controls,text='Stabilizare CPU',variable=stabilization).pack(anchor='w')
+        ttk.Checkbutton(controls,text='Interpolare mișcare (grea, ≤720p)',variable=motion).pack(anchor='w')
+        ttk.Label(controls,text='AI/GPU: nevalidate pe hardware; CPU disponibil. FPS fără interpolare repetă cadre.',wraplength=250).pack(anchor='w',pady=2)
+        replies=Queue(maxsize=1);current={'busy':False,'images':None,'comparison':None}
+        def refresh():
+            if token!=self.sort_token:return
+            try:
+                ok,value=replies.get_nowait();current['busy']=False
+                if not ok:status.set(str(value))
+                elif value.comparison:
+                    # Keep just two bounded Tk stills. Motion comparison is
+                    # the exported 640x180 before/after video.
+                    before=tk.PhotoImage(data=value.before,format='PPM',master=self)
+                    after=tk.PhotoImage(data=value.after,format='PPM',master=self)
+                    if self.winfo_width()<1000:before=before.subsample(2);after=after.subsample(2)
+                    current['images']=(before,after);current['comparison']=value.comparison
+                    before_label.configure(image=before,text='Înainte',compound='top')
+                    after_label.configure(image=after,text='După',compound='top')
+                    status.set(f'Preview {value.elapsed:.1f}s; estimare clip complet {value.estimate:.0f}s (aproximativ). {value.comparison.name}')
+                else:status.set(f'Rezultat {value.output}; {value.elapsed:.1f}s')
+            except Empty:pass
+            self.after(100,refresh)
+        def run(preview):
+            if current['busy']:return
+            try:
+                src=source.get().strip();out=dest.get().strip()
+                if not src or not out:raise ValueError('Alege sursa și destinația')
+                def num(key,typ=float):return typ(opts[key].get()) if opts[key].get().strip() else None
+                settings=EnhanceOptions(num('denoise',int),num('deblock',int),num('sharpen',int),num('brightness'),num('contrast'),num('saturation'),num('gamma'),stabilization.get(),num('height',int),num('fps'),motion.get())
+                start=num('start') or 0
+                current['busy']=True;status.set('În procesare…')
+                def action(ctx):
+                    try:
+                        result=enhance_video(src,out,settings,ctx,preview=preview,start=start if preview else 0)
+                        latest(replies,(True,result));return str(result.output)
+                    except Exception as e:latest(replies,(False,str(e)));raise
+                if not self.submit('Video Enhance',action):current['busy']=False
+            except (ValueError,TypeError) as e:status.set(str(e))
+        buttons=ttk.Frame(right);buttons.pack(fill='x')
+        ttk.Button(buttons,text='Preview',command=lambda:run(True)).pack(side='left')
+        ttk.Button(buttons,text='Procesează clip complet',command=lambda:run(False)).pack(side='left')
+        def open_preview():
+            path=current['comparison']
+            if not path:return
+            try:
+                if os.name=='nt':os.startfile(str(path))
+                else:messagebox.showinfo('Preview',str(path))
+            except OSError as e:status.set(str(e))
+        ttk.Button(right,text='Deschide video comparativ',command=open_preview).pack(anchor='w')
+        self.after(100,refresh)
+
     def transform_screen(self,name):
         self.clear();ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
         ttk.Label(self.body,text=name,style='Title.TLabel').pack(anchor='w')
@@ -524,8 +607,7 @@ class App(tk.Tk):
         elif name=='Video Repair':
             reference=tk.StringVar();self.path_field('Model opțional (Untrunc local, aceeași cameră/setări)',reference)
             ttk.Checkbutton(self.body,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
-        elif name=='Video Enhance':option('filter','Filtru',tuple(FILTERS),'Claritate');option('preview','Mod',('Preview 5 secunde','Clip complet'),'Preview 5 secunde')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON și original intact.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON și original intact.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
         ttk.Label(self.body,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}
@@ -540,7 +622,6 @@ class App(tk.Tk):
                 elif name=='Frame Extractor':
                     interval,start,end=num('interval'),num('start'),num('end');recover=opts['recovery']=='Recuperare tolerantă';allow=allow_estimate.get()
                     action=lambda ctx:frames(src,out,opts['format'],interval,ctx,start,end,recovery=recover,allow_estimate=allow,state=self.state_dir)
-                elif name=='Video Enhance':action=lambda ctx:enhance(src,out,opts['filter'],ctx,opts['preview']=='Preview 5 secunde')
                 elif name=='Thumbnail Fixer':
                     allow=recode.get();action=lambda ctx:fix_thumbnails(src,out,self.state_dir,ctx,allow)
                 elif name=='Video Repair':
