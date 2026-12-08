@@ -15,7 +15,9 @@ class FolderLifecycle(unittest.TestCase):
         self.state=self.root.parent/'state';self.media=self.root/'photo.jpg';self.media.write_bytes(b'photo')
     def tearDown(self):self.temp.cleanup()
     def session(self):
-        s=SortSession(self.state,self.root);s.load(context());return s
+        s=SortSession(self.state,self.root)
+        try:s.load(context());return s
+        except BaseException:s.close();raise
     def test_nonempty_rename_undo_and_previous_file_move(self):
         with self.session() as s:
             a=self.root/'target';b=self.root/'renamed'

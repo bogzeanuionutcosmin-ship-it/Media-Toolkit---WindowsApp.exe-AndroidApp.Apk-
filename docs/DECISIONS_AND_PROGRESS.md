@@ -93,3 +93,5 @@ Milestone 17 follow-up: native 48007712402 found 5 Enhance errors from the fixed
 
 ### Windows checkpoint — milestone 18
 Milestone 17 correction hosted 48014043060 passed 115/115 and dev EXE. Media Sorter now supports recoverable nonempty direct-subfolder rename/deletion/undo with shared directory journal, durable mapping intent, no recursive copy/delete, protected/redirected/external folder guards, and independent Undo Move/Delete/Skip. 9 focused and 35 combined local tests passed; native validation required. See [milestone 18](WINDOWS_IMPLEMENTATION.md). Windows-only development; no release.
+
+Milestone 18 follow-up: native 48014904156 passed 123 cases and the directory collision assertions, but teardown of that test failed with WinError 32 because its test helper did not close the SQLite session when expected load failure occurred. Explicitly close the helper on exception. Full previous local 124 tests: 121 pass / 3 native skips; native re-run pending.
