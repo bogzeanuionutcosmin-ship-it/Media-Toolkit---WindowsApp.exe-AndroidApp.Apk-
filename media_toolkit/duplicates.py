@@ -27,7 +27,7 @@ def exact_duplicates(root,state,kind,recursive,ctx):
         # Only sizes appearing more than once can contain identical byte streams.
         index.db.execute('CREATE TEMP TABLE candidates AS SELECT size FROM media GROUP BY size HAVING COUNT(*)>1')
         index.db.execute('CREATE INDEX temp.candidate_size ON candidates(size)')
-        index.db.execute('CREATE TABLE identities(id INTEGER PRIMARY KEY, dev INTEGER, inode INTEGER)')
+        index.db.execute('CREATE TABLE identities(id INTEGER PRIMARY KEY, dev TEXT, inode TEXT)')
         for i,row in enumerate(index.rows(kind),1):
             ctx.check(); item,path,size,mtime,_,_=row
             if not index.db.execute('SELECT 1 FROM candidates WHERE size=?',(size,)).fetchone():continue
@@ -37,12 +37,13 @@ def exact_duplicates(root,state,kind,recursive,ctx):
                 h=digest(path,ctx)
                 if identity(path)!=before:raise ValueError('Fișier schimbat în timpul citirii')
                 index.db.execute('UPDATE media SET digest=? WHERE id=?',(h,item))
-                index.db.execute('INSERT INTO identities VALUES(?,?,?)',(item,before[0],before[1]))
+                index.db.execute('INSERT INTO identities VALUES(?,?,?)',(item,str(before[0]),str(before[1])))
             except (OSError,ValueError): failed+=1
             if i%ctx.profile.scan_batch==0:index.db.commit()
             ctx.progress(i,total,f'Calcul hash · erori: {failed}')
         index.db.commit()
         index.db.execute('CREATE TEMP TABLE duplicate_groups AS SELECT size,digest,MIN(id) AS first_id FROM media WHERE digest IS NOT NULL GROUP BY size,digest HAVING COUNT(*)>1')
+        index.db.execute('CREATE INDEX temp.group_order ON duplicate_groups(first_id)')
         last=0
         while True:
             group=index.db.execute('SELECT size,digest,first_id FROM duplicate_groups WHERE first_id>? ORDER BY first_id LIMIT 1',(last,)).fetchone()
@@ -57,7 +58,7 @@ def exact_duplicates(root,state,kind,recursive,ctx):
             for row in index.db.execute('SELECT m.id,m.path,m.mtime,m.ext,i.dev,i.inode FROM media m JOIN identities i ON i.id=m.id WHERE m.size=? AND m.digest=? ORDER BY m.id',(size,h)):
                 ctx.check(); _,path,mtime,ext,dev,inode=row
                 try:
-                    src=Path(path); expected=[dev,inode,size,mtime]
+                    src=Path(path); expected=[int(dev),int(inode),size,mtime]
                     name=f'{prefix}{number}_{letters(k)}{ext}'; dest=available(destination/name)
                     journal.move(src,dest,ctx,expected=expected); matches+=1; k+=1
                 except (OSError,ValueError):failed+=1

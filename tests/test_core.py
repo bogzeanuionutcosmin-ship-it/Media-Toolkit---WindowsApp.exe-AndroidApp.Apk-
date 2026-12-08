@@ -87,3 +87,18 @@ class Sorter(unittest.TestCase):
             other=Path(tmp)/'other';other.mkdir()
             with SortSession(state,other) as sess:
                 sess.load(context());self.assertEqual(sess.destinations(),[])
+
+class FileIdentity(unittest.TestCase):
+    def test_windows_large_file_identifier(self):
+        from unittest.mock import patch
+        from media_toolkit import files, duplicates
+        original=files.identity
+        def large(path):
+            value=original(path);value[1]+=2**100;return value
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'source';root.mkdir();state=Path(tmp)/'state';(root/'a.jpg').write_bytes(b'photo');(root/'b.jpg').write_bytes(b'photo')
+            with patch.object(files,'identity',large),patch.object(duplicates,'identity',large):
+                result=duplicates.exact_duplicates(root,state,'photo',False,context())
+                self.assertIn('2 fișiere mutate',result)
+                with Journal(state/'journal.sqlite3') as journal:journal.undo(context());journal.undo(context())
+                self.assertTrue((root/'a.jpg').exists());self.assertTrue((root/'b.jpg').exists())

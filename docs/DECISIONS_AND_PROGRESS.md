@@ -44,3 +44,6 @@ Proprietarul a autorizat implementarea Windows mai întâi, până la finalizare
 
 ### Windows checkpoint — milestone 3
 Media Sorter initial flow and persisted per-source session are available in source. 15 local tests passed. All ten modules now have at least a preliminary interface with explicit outstanding functionality; do not confuse that with fulfillment of the specification. Next priority: visual duplicate analysis and large-folder benchmarks, full Windows GUI validation, remaining media features. Android still deferred.
+
+### Windows checkpoint — milestone 4
+First native Windows CI found an NTFS identifier overflow; corrected losslessly and added a regression. Local 16/16 pass; native CI re-run required. A synthetic inventory benchmark covered 25,000 files with bounded Python allocation. No claims of actual user-PC speed or full visual analysis. See [Windows implementation](WINDOWS_IMPLEMENTATION.md).
