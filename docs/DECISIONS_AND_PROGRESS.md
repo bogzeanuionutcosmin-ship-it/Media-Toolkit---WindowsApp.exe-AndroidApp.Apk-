@@ -37,3 +37,7 @@ Continuă numai documentarea, rafinând punctele deschise împreună cu propriet
 ## 2026-12-08 — autorizarea dezvoltării (înlocuiește restricția de documentare)
 
 Proprietarul a autorizat implementarea Windows mai întâi, până la finalizare, apoi Android APK. Prioritate critică: aplicația și PC-ul rămân responsive chiar cu colecții foarte mari. Motorul de bază Windows și prima secțiune File Analyzer sunt în dezvoltare; consultați [checkpoint-ul Windows](WINDOWS_IMPLEMENTATION.md) pentru dovezi și limite. Nu considerați aplicația finalizată sau publicată.
+
+### Windows checkpoint — milestone 2
+
+13 local automated tests passed (including genuine FFmpeg media operations). Core UI and preliminary modules exist; see [Windows checkpoint](WINDOWS_IMPLEMENTATION.md) for all limitations. Next: Windows CI, actual visual duplicate matching and quality rules, full Media Sorter, remaining module options, tested recovery and performance. Do not start Android until Windows completion. No release yet.

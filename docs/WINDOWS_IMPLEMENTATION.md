@@ -15,3 +15,13 @@ Python 3.12 standard library (Tk lightweight native widgets, sqlite3 local journ
 
 ## Evidence
 Local Linux Python 3.12.16 and FFmpeg 7.1.5 available. Eight synthetic tests pass: 5,001-file incremental inventory, recursive exclusions, cancel, serial queue, persisted undo after restart, collision protection, recoverable delete, file sorting. No UI render, Windows EXE, Windows test or actual-hardware benchmark yet. This is not a release.
+
+## Windows milestone 2 — real media adapters (2026-12-08)
+- Exact duplicate detection for video/photo, streaming SHA-256 only on candidate sizes; disk-backed digest groups, all group members moved via journal, unique files untouched. UI explicitly labels this exact-only foundation, not finished Rapid/Medie/Strict. Visual/partial matching, quality rankings, corruption proof and full renaming remain pending.
+- FFmpeg CPU adapters: preliminary converter for 9 output containers, preserve original until a nonempty result is probed, then move original into destination; optional height/FPS; single file or folder, serial jobs. Not yet full format/codec/quality/target-size controls, remux optimization, or corruption recovery.
+- Video Cut: keep a user-supplied time interval; reencoded output. Precise frame UI, remove mode and intro matching pending.
+- Frame Extractor: PNG/JPG/WebP, all frames or interval/section, output directory named after source; disk reserve guard, no whole-video buffering; partial results retained. Preflight estimate and corruption fixture coverage pending.
+- Thumbnail Fixer/Video Repair: manual lossless remux candidates only, not verified thumbnail repair or complete recovery. Original untouched. Recovery cascade, Corupte routing, OS thumbnail verification and Originale/Fixate organization pending.
+- Video Enhance: conventional denoise, sharpness, contrast/luminance, 5-second preview export or full clip; no AI claims, preview comparison UI and other filters pending.
+- UI exposes these preliminary operations and limitations. Media Sorter remains outstanding. GitHub Windows workflow added: tests + development PyInstaller EXE artifact, not release; FFmpeg is an external local requirement for the development EXE, not bundled. Actual packaging, Windows and target-hardware acceptance pending.
+- Local Linux synthetic tests: **13 passed** including actual FFmpeg generated clip, exact duplicate hash grouping with same-size nonduplicate, undo, convert and original retention, trim, 20-frame extraction and remux/enhance preview. Compileall and diff checks pass. No personal media tested.

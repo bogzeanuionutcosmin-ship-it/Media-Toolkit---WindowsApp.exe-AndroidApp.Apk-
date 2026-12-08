@@ -24,7 +24,7 @@ def find_tool(name):
     return found
 
 
-def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024):
+def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024, guard=None):
     ctx.check()
     flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == 'nt' else 0
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
@@ -33,6 +33,7 @@ def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024):
         try:
             while p.poll() is None:
                 ctx.check()
+                if guard: guard()
                 if timeout and time.monotonic()-started > timeout:
                     raise MediaError(f'{tool}: timp maxim depășit')
                 if os.fstat(output.fileno()).st_size > output_limit or os.fstat(errors.fileno()).st_size > output_limit:
@@ -65,5 +66,5 @@ def probe(path, ctx):
             'duration':numeric(f.get('duration')) or numeric(s.get('duration')), 'codec':s.get('codec_name'), 'format':f.get('format_name')}
 
 
-def ffmpeg(args,ctx,timeout=None):
-    return run_tool('ffmpeg',['-hide_banner','-nostdin','-v','error','-n','-threads',str(ctx.profile.threads),'-filter_threads',str(ctx.profile.threads),'-filter_complex_threads',str(ctx.profile.threads),*args],ctx,timeout)
+def ffmpeg(args,ctx,timeout=None,guard=None):
+    return run_tool('ffmpeg',['-hide_banner','-nostdin','-v','error','-n','-threads',str(ctx.profile.threads),'-filter_threads',str(ctx.profile.threads),'-filter_complex_threads',str(ctx.profile.threads),*args],ctx,timeout,guard=guard)
