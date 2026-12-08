@@ -16,6 +16,7 @@ class WindowsUi(unittest.TestCase):
                 app.withdraw();app.update_idletasks()
                 for name,_ in ui.MODULES:
                     app.open_module(name);app.update_idletasks();app.home();app.update_idletasks()
+                app.intro_screen();app.update_idletasks();app.home();app.update_idletasks()
             finally:
                 app.worker.close();app.destroy()
 

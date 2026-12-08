@@ -15,6 +15,7 @@ from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates, resume_duplicate_plan
 from .operations import convert, frames, remux_candidate, enhance, FILTERS
 from .video_cut import make_index, preview_frame, cut_indexed, auto_trim, frame_ranges
+from .intro import scan_intros, apply_intro_plan
 from .converter import FORMATS, QUALITY, Options
 
 MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Photo','Identificare fotografii duplicate'),
@@ -323,13 +324,21 @@ class App(tk.Tk):
     def cut_screen(self):
         self.clear();token=self.sort_token
         ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
-        ttk.Label(self.body,text='Video Cut',style='Title.TLabel').pack(anchor='w')
+        top=ttk.Frame(self.body);top.pack(fill='x')
+        ttk.Label(top,text='Video Cut',style='Title.TLabel').pack(side='left')
+        ttk.Button(top,text='Detectare intro…',command=self.intro_screen).pack(side='right')
         source=tk.StringVar();dest=tk.StringVar(value=str(Path.home()/'Desktop'/'Media Toolkit Results'))
         self.path_field('Fișier sursă sau folder pentru tăiere automată',source,allow_folder=True)
         self.path_field('Destinație',dest,True)
         split=ttk.Frame(self.body);split.pack(fill='both',expand=True)
         left=ttk.Frame(split);left.pack(side='left',fill='both',expand=True)
-        controls=ttk.Frame(split,padding=(8,0));controls.pack(side='right',fill='y')
+        right=ttk.Frame(split);right.pack(side='right',fill='y')
+        panel=tk.Canvas(right,width=300,height=200,highlightthickness=0)
+        bar=ttk.Scrollbar(right,orient='vertical',command=panel.yview)
+        panel.configure(yscrollcommand=bar.set);bar.pack(side='right',fill='y');panel.pack(side='left',fill='y',expand=True)
+        controls=ttk.Frame(panel,padding=(4,0));window=panel.create_window(0,0,window=controls,anchor='nw')
+        controls.bind('<Configure>',lambda e:panel.configure(scrollregion=panel.bbox('all')))
+        panel.bind('<Configure>',lambda e:panel.itemconfigure(window,width=e.width))
         img=ttk.Label(left,text='Încarcă indexul de cadre pentru previzualizare');img.pack(fill='both',expand=True)
         caption=tk.StringVar(value='Cadre indexate pe disc');ttk.Label(left,textvariable=caption,wraplength=390).pack()
         current={'index':None,'frame':0,'busy':False,'image':None}
@@ -425,11 +434,49 @@ class App(tk.Tk):
                 enqueue('Tăiere automată',lambda ctx:auto_trim(name,directory,a,b,ctx,self.state_dir))
             except ValueError as e:caption.set(str(e))
         ttk.Button(controls,text='Taie automat',command=automatic).pack(fill='x')
-        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRezultat MP4 recodat; original intact.\nIntro automat: în dezvoltare.',wraplength=240).pack(anchor='w',pady=2)
+        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRezultat MP4 recodat; original intact.\nIntro: buton separat sus.',wraplength=240).pack(anchor='w',pady=2)
         def invalidate(*_):
             current.update(index=None,image=None);img.configure(image='',text='Încarcă indexul nou')
         source.trace_add('write',invalidate)
         self.after(80,receive)
+
+    def intro_screen(self):
+        self.clear()
+        ttk.Button(self.body,text='← Video Cut',command=self.cut_screen).pack(anchor='w')
+        ttk.Label(self.body,text='Detectare și tăiere intro',style='Title.TLabel').pack(anchor='w')
+        root=tk.StringVar();ref=tk.StringVar();dest=tk.StringVar(value=str(Path.home()/'Desktop'/'Media Toolkit Results'))
+        self.path_field('Folder sursă',root,True)
+        self.path_field('Model opțional (clip sau fragment din clip)',ref)
+        self.path_field('Destinație rezultate',dest,True)
+        row=ttk.Frame(self.body);row.pack(fill='x',pady=4)
+        window=tk.StringVar(value='30');start=tk.StringVar(value='0');end=tk.StringVar()
+        for label,var in (('Analizează primele s',window),('Model început s',start),('Model sfârșit s',end)):
+            ttk.Label(row,text=label).pack(side='left',padx=(4,0));ttk.Entry(row,textvariable=var,width=7).pack(side='left')
+        ttk.Label(self.body,text='Fără model: caută o secvență comună la începutul clipurilor. Cu model: compară fragmentul ales. Scanarea nu modifică nimic. Verifică raportul înainte de aplicare; propunerile ambigue nu se taie.',wraplength=630).pack(anchor='w',pady=6)
+        def scan():
+            try:
+                source=root.get().strip();reference=ref.get().strip();limit=float(window.get());a=float(start.get());b=float(end.get()) if end.get().strip() else None
+                if not source:raise ValueError('Alege folderul sursă')
+                self.submit('Analiză intro',lambda ctx:scan_intros(source,self.state_dir,ctx,limit,reference or None,a,b))
+            except ValueError as e:messagebox.showerror('Intro',str(e))
+        actions=ttk.Frame(self.body);actions.pack(fill='x')
+        ttk.Button(actions,text='Analizează / generează raport',command=scan).pack(side='left')
+        def open_reports():
+            try:
+                if os.name=='nt':os.startfile(str(self.state_dir))
+                else:messagebox.showinfo('Rapoarte',str(self.state_dir))
+            except OSError as e:messagebox.showerror('Rapoarte',str(e))
+        ttk.Button(actions,text='Deschide folder rapoarte',command=open_reports).pack(side='left',padx=4)
+        def apply():
+            directory=dest.get().strip()
+            if not directory:messagebox.showwarning('Intro','Alege destinația');return
+            plan=filedialog.askopenfilename(parent=self,initialdir=self.state_dir,title='Alege plan intro verificat',filetypes=[('Plan intro','intro-plan-*.sqlite3')])
+            if not plan:return
+            if not messagebox.askyesno('Aplică propuneri','Ai verificat fișierul CSV? Aplic numai propunerile neambigue din plan. Se creează rezultate MP4 recodate; originalele rămân intacte.'):
+                return
+            self.submit('Aplicare intro',lambda ctx:apply_intro_plan(plan,self.state_dir,directory,ctx))
+        ttk.Button(self.body,text='Aplică plan aprobat…',command=apply).pack(anchor='w',pady=4)
+        ttk.Label(self.body,text='Eșantionare 2 cadre/secundă, limită 3–60 s. Limita comună este conservatoare, poate lăsa o fracțiune de intro; modelul trebuie confirmat manual. Nu detectează toate intro-urile.',wraplength=630).pack(anchor='w')
 
     def transform_screen(self,name):
         self.clear();ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
