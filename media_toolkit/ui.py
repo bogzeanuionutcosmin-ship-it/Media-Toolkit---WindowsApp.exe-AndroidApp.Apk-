@@ -482,8 +482,8 @@ class App(tk.Tk):
         self.clear();ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
         ttk.Label(self.body,text=name,style='Title.TLabel').pack(anchor='w')
         source=tk.StringVar(); dest=tk.StringVar(value=str(Path.home()/'Desktop'/'Media Toolkit Results'))
-        self.path_field('Sursă',source,allow_folder=name=='Video Converter');self.path_field('Destinație',dest,True)
-        fields={};upscale=tk.BooleanVar(value=False)
+        self.path_field('Sursă',source,allow_folder=name in ('Video Converter','Frame Extractor'));self.path_field('Destinație',dest,True)
+        fields={};upscale=tk.BooleanVar(value=False);allow_estimate=tk.BooleanVar(value=False)
         compact=ttk.Frame(self.body) if name=='Video Converter' else None
         if compact:compact.pack(fill='x')
         def option(key,label,values=None,default=''):
@@ -515,8 +515,10 @@ class App(tk.Tk):
             ttk.Checkbutton(self.body,text='Permite upscale numai dacă ai ales înălțimea',variable=upscale).pack(anchor='w')
         elif name=='Frame Extractor':
             option('format','Format cadre',('png','jpg','webp'),'png');option('interval','Interval secunde (gol=toate)');option('start','Început opțional');option('end','Sfârșit opțional')
+            option('recovery','Decodare',('Strictă','Recuperare tolerantă'),'Strictă')
+            ttk.Checkbutton(self.body,text='Permite depășirea estimării, păstrează rezerva de disc',variable=allow_estimate).pack(anchor='w')
         elif name=='Video Enhance':option('filter','Filtru',tuple(FILTERS),'Claritate');option('preview','Mod',('Preview 5 secunde','Clip complet'),'Preview 5 secunde')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Frame Extractor':'Extrage cadre disponibile; rezultatul parțial poate rămâne pe disc la eroare. Estimarea exactă a spațiului este în dezvoltare.', 'Thumbnail Fixer':'Remux manual fără recomprimare; nu verifică încă miniaturile Explorer.', 'Video Repair':'Remux candidat, nu confirmă reparare completă.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON și original intact.', 'Thumbnail Fixer':'Remux manual fără recomprimare; nu verifică încă miniaturile Explorer.', 'Video Repair':'Remux candidat, nu confirmă reparare completă.', 'Video Enhance':'Filtre convenționale, preview exportat separat. AI și comparația în UI sunt în dezvoltare.'}
         ttk.Label(self.body,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}
@@ -529,7 +531,8 @@ class App(tk.Tk):
                     settings=Options(num('scale',int),num('fps'),opts['video'],opts['audio'],opts['quality'],num('size'),upscale.get())
                     action=lambda ctx:convert(src,out,opts['format'],ctx,self.state_dir,options=settings)
                 elif name=='Frame Extractor':
-                    interval,start,end=num('interval'),num('start'),num('end');action=lambda ctx:frames(src,out,opts['format'],interval,ctx,start,end)
+                    interval,start,end=num('interval'),num('start'),num('end');recover=opts['recovery']=='Recuperare tolerantă';allow=allow_estimate.get()
+                    action=lambda ctx:frames(src,out,opts['format'],interval,ctx,start,end,recovery=recover,allow_estimate=allow,state=self.state_dir)
                 elif name=='Video Enhance':action=lambda ctx:enhance(src,out,opts['filter'],ctx,opts['preview']=='Preview 5 secunde')
                 else:action=lambda ctx:remux_candidate(src,out,ctx,name=='Video Repair')
                 self.submit(name,action)

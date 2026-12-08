@@ -7,6 +7,7 @@ from .engine import ffmpeg, probe, MediaError
 from .files import Journal, available, identity, publish_file
 from .converter import convert, convert_one
 from .video_cut import cut
+from .frame_extractor import frames
 
 ENCODERS={
     'mp4':('libx264','aac','-crf','18'), 'mkv':('libx264','aac','-crf','18'),
@@ -39,31 +40,6 @@ def transform(src,dest,args,ctx,verify=True):
         if identity(src)!=before:raise MediaError('Sursa s-a schimbat; rezultatul nu a fost publicat')
         ctx.check(); publish_file(stage,dest)
     return dest
-
-
-def frames(src,destination,image_format,interval,ctx,start=None,end=None):
-    src=Path(src); folder=available(Path(destination)/src.stem)
-    if image_format not in ('png','jpg','webp'):raise ValueError('Format imagine invalid')
-    folder.mkdir(parents=True,exist_ok=False)
-    if shutil.disk_usage(folder).free<128*1024*1024:raise MediaError('Spațiu insuficient (rezervă minimă 128 MiB)')
-    args=['-i',src]
-    if start is not None:args+=['-ss',str(float(start))]
-    if end is not None:
-        length=float(end)-float(start or 0)
-        if length<=0:raise ValueError('Interval invalid')
-        args+=['-t',str(length)]
-    if interval:
-        if float(interval)<=0:raise ValueError('Interval invalid')
-        args+=['-vf',f'fps=1/{float(interval)}']
-    else:args+=['-fps_mode','passthrough']
-    args+=['-threads',str(ctx.profile.threads),folder/f'Cadru_%08d.{image_format}']
-    def guard():
-        if shutil.disk_usage(folder).free<128*1024*1024:raise MediaError('Extragere oprită: rezervă disc; cadrele obținute sunt păstrate')
-    ffmpeg(args,ctx,guard=guard)
-    # Keep partial frames even on error; never overwrite another extraction.
-    count=sum(1 for p in folder.iterdir() if p.is_file())
-    if not count:raise MediaError('Nu s-au extras cadre')
-    return f'{count} cadre → {folder}'
 
 
 def remux_candidate(src,destination,ctx,repair=False):
