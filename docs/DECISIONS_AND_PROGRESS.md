@@ -62,3 +62,6 @@ Previous native validation 47992926905: 30/30 tests and development EXE successf
 
 ### Windows checkpoint — milestone 9
 Hosted milestone 8 failed one transformed shortened-video case (detected but conservatively held); no files lost. Corrected temporal coverage gate and added regression without weakening color/hash thresholds. Added locked, metadata-only journal reconciliation and explicit apply/resume of saved duplicate plans with per-run journal boundary, verified destination, conflict hold and no replay. 49 local pass/1 native skip. See [milestone 9](WINDOWS_IMPLEMENTATION.md); CI revalidation pending. Next: sorter session/action reconciliation, preview controls and remaining modules. No Android or release.
+
+### Windows checkpoint — milestone 10
+Milestone 9 native run 47998491065 passed 50/50, including the corrected shortened mirrored-video case, and created dev EXE. Sorter gained durable per-session action intent/reconciliation, identity-bound moves/deletes, safe destination key unlink, scrollable target list, video time seek/approximate FPS stepping and bounded 1–4× photo zoom. Local 56 pass/1 native skip. See limitations in [milestone 10](WINDOWS_IMPLEMENTATION.md). Next: remaining sorter playback/folder features, converter/thumbnail/repair/cut/frame/enhance completeness, persistent queue and target-hardware acceptance. No Android or release.

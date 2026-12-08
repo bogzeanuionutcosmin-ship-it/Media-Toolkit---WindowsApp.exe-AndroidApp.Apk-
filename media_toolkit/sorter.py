@@ -1,11 +1,15 @@
 """Persistent, indexed sort sessions. At most one preview buffer is retained by the UI."""
 from pathlib import Path
 import hashlib
+import json
+import math
+import uuid
 import os
 import sqlite3
 from .catalog import entries
-from .files import Journal, available, identity
-from .engine import ffmpeg
+from .files import Journal, available, identity, verified_presence
+from .engine import ffmpeg, probe
+from .jobs import Cancelled
 
 
 class SortSession:
@@ -13,15 +17,18 @@ class SortSession:
         self.state=Path(state);self.root=Path(root).absolute();self.state.mkdir(parents=True,exist_ok=True)
         key=hashlib.sha256(os.path.normcase(str(self.root)).encode()).hexdigest()
         self.db=sqlite3.connect(self.state/f'sorter-{key}.sqlite3')
-        self.db.execute('PRAGMA cache_size=-8192');self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('PRAGMA cache_size=-8192');self.db.execute('PRAGMA journal_mode=WAL');self.db.execute('PRAGMA synchronous=FULL')
         self.db.executescript('''CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,path TEXT UNIQUE,kind TEXT,state TEXT DEFAULT 'pending',op INTEGER);
         CREATE INDEX IF NOT EXISTS pending ON items(state,id); CREATE INDEX IF NOT EXISTS processed ON items(id) WHERE state!='pending';
         CREATE TABLE IF NOT EXISTS destinations(key TEXT PRIMARY KEY,path TEXT UNIQUE);
-        CREATE TABLE IF NOT EXISTS config(name TEXT PRIMARY KEY,value TEXT);''')
+        CREATE TABLE IF NOT EXISTS config(name TEXT PRIMARY KEY,value TEXT);
+        CREATE TABLE IF NOT EXISTS intent(slot INTEGER PRIMARY KEY CHECK(slot=1),item INTEGER,action TEXT,
+          src TEXT,dst TEXT,ident TEXT,floor INTEGER,op INTEGER);''')
 
     def load(self,ctx):
         if self.db.execute("SELECT 1 FROM config WHERE name='scan_complete'").fetchone():
             if not self.db.execute("SELECT 1 FROM config WHERE name='total'").fetchone():self._initialize_counts()
+            self.recover(ctx)
             return
         count=0;batch=[]
         for path,_,_,kind,_ in entries(self.root):
@@ -44,41 +51,131 @@ class SortSession:
         if len(key)!=1 or not key.isalnum():raise ValueError('Alege o singură literă/cifră pentru tastă')
         if key in ('x','z','s'):raise ValueError('X, Z, S sunt rezervate pentru delete, undo, skip')
         if path==self.root:raise ValueError('Destinația nu poate fi folderul sursă')
+        if self.db.execute('SELECT 1 FROM destinations WHERE key=? OR path=?',(key,str(path))).fetchone():
+            raise ValueError('Tasta sau destinația există deja')
         if create:path.mkdir(parents=False,exist_ok=False)
-        if not path.is_dir() or path.is_symlink():raise NotADirectoryError(path)
+        if not path.is_dir() or path.is_symlink() or (hasattr(os.path,'isjunction') and os.path.isjunction(path)):raise NotADirectoryError(path)
         self.db.execute('INSERT INTO destinations VALUES(?,?)',(key,str(path)));self.db.commit()
     def remove_destination(self,key):self.db.execute('DELETE FROM destinations WHERE key=?',(key,));self.db.commit()
-    def apply(self,item_id,action,ctx):
+    def _change_state(self,item,status,op=None):
+        previous=self.db.execute('SELECT state FROM items WHERE id=?',(item,)).fetchone()
+        if previous is None:raise ValueError('Fișierul nu mai aparține sesiunii')
+        delta=int(status!='pending')-int(previous[0]!='pending')
+        self.db.execute('UPDATE items SET state=?,op=? WHERE id=?',(status,op,item))
+        self.db.execute("UPDATE config SET value=CAST(value AS INTEGER)+? WHERE name='done'",(delta,))
+        self.db.execute('DELETE FROM intent WHERE slot=1')
+        self.db.commit()
+
+    def _intent(self,item,action,src,dst,expected,floor,op=None):
+        self.db.execute('INSERT INTO intent VALUES(1,?,?,?,?,?,?,?)',
+                        (item,action,str(src),str(dst),json.dumps(expected),floor,op))
+        self.db.commit()
+
+    def recover(self,ctx):
+        record=self.db.execute('SELECT item,action,src,dst,ident,floor,op FROM intent WHERE slot=1').fetchone()
+        if record is None:return
+        item,action,src,dst,ident,floor,op=record
+        with Journal(self.state/'journal.sqlite3') as journal:
+            journal.reconcile(ctx)
+            expected=json.loads(ident)
+            if action=='undo':
+                row=journal.db.execute('SELECT before,after,state FROM operations WHERE id=?',(op,)).fetchone()
+                if row and row[2]=='undone' and Path(src).is_file() and not verified_presence(dst) and identity(src)==expected:
+                    self._change_state(item,'pending');return
+                if row and row[2]=='confirmed' and journal.confirmed_at(op,src,dst,row[0]):
+                    # Undo never took effect. Preserve the existing processed item.
+                    self.db.execute('DELETE FROM intent');self.db.commit();return
+            else:
+                row=journal.db.execute('SELECT id,state FROM operations WHERE id>? AND src=? AND dst=? AND before=? AND kind=? ORDER BY id DESC LIMIT 1',
+                    (floor,src,dst,ident,action)).fetchone()
+                if row and row[1]=='confirmed' and journal.confirmed_at(row[0],src,dst,ident,action):
+                    self._change_state(item,'processed',row[0]);return
+                if (row is None or row[1] in ('aborted','undone')) and Path(src).is_file() and identity(src)==expected:
+                    # No verified mutation took place (or it was undone). No replay.
+                    self.db.execute('DELETE FROM intent');self.db.commit();return
+        raise ValueError('Acțiune Sorter întreruptă și neclară. Verifică jurnalul și fișierele; nu se repetă automat.')
+
+    def apply(self,item_id,action,ctx,expected=None):
+        self.recover(ctx)
         row=self.current()
         if not row or row[0]!=item_id:raise ValueError('Selecția s-a schimbat; reîncarcă preview')
-        _,path,_=row;src=Path(path);op=None
-        # Remember planned action in journal before moving a file; never implicitly delete.
+        _,path,_=row;src=Path(path)
+        if action=='s':
+            self._change_state(item_id,'skipped');return
+        before=identity(src)
+        if expected is not None and before!=expected:
+            raise ValueError('Fișierul s-a schimbat după preview; reîncarcă înainte de mutare')
+        if action=='x':
+            kind='delete';dest=self.root/'.media-toolkit-trash'/uuid.uuid4().hex/src.name
+        else:
+            target=self.db.execute('SELECT path FROM destinations WHERE key=?',(action,)).fetchone()
+            if not target:raise ValueError('Tastă fără destinație')
+            folder=Path(target[0])
+            if not folder.is_dir() or folder.is_symlink() or (hasattr(os.path,'isjunction') and os.path.isjunction(folder)):
+                raise ValueError('Folderul destinație nu mai este disponibil')
+            kind='move';dest=available(folder/src.name)
         with Journal(self.state/'journal.sqlite3') as journal:
-            if action=='x':op=journal.delete(src,self.root,ctx)
-            elif action!='s':
-                dest=self.db.execute('SELECT path FROM destinations WHERE key=?',(action,)).fetchone()
-                if not dest:raise ValueError('Tastă fără destinație')
-                op=journal.move(src,available(Path(dest[0])/src.name),ctx)
-        self.db.execute("UPDATE items SET state=?,op=? WHERE id=?",('skipped' if action=='s' else 'processed',op,item_id));self.db.execute("UPDATE config SET value=CAST(value AS INTEGER)+1 WHERE name='done'");self.db.commit()
+            floor=journal.db.execute('SELECT COALESCE(MAX(id),0) FROM operations').fetchone()[0]
+            self._intent(item_id,kind,src,dest,before,floor)
+            op=journal.move(src,dest,ctx,kind=kind,expected=before)
+            self._change_state(item_id,'processed',op)
+
     def undo(self,ctx):
+        self.recover(ctx)
         row=self.db.execute("SELECT id,path,state,op FROM items WHERE state!='pending' ORDER BY id DESC LIMIT 1").fetchone()
         if not row:return
         item,path,status,op=row
         if op is not None:
             with Journal(self.state/'journal.sqlite3') as journal:
-                if journal.undo(ctx,op)=='Nicio operațiune de anulat.' and not Path(path).exists():raise ValueError('Operațiunea nu mai poate fi anulată')
-        self.db.execute("UPDATE items SET state='pending',op=NULL WHERE id=?",(item,));self.db.execute("UPDATE config SET value=CAST(value AS INTEGER)-1 WHERE name='done'");self.db.commit()
-    def preview(self,ctx):
-        row=self.current(); data=None;error=''
+                record=journal.db.execute('SELECT src,dst,before,after,state FROM operations WHERE id=?',(op,)).fetchone()
+                if record and record[0]==path and record[4]=='undone' and Path(path).is_file():
+                    self._change_state(item,'pending');return
+                if not record or record[0]!=path or record[4]!='confirmed' or not journal.confirmed_at(op,record[0],record[1],record[2]):
+                    raise ValueError('Operațiunea nu mai poate fi anulată în siguranță')
+                self._intent(item,'undo',record[0],record[1],json.loads(record[3]),0,op)
+                journal.undo(ctx,op)
+                self._change_state(item,'pending')
+        else:self._change_state(item,'pending')
+
+    def preview(self,ctx,seconds=0.,zoom=1.,metadata=None):
+        row=self.current();data=None;error='';expected=None;duration=0.;fps=0.;position=0.
         if row:
             try:
-                ctx.check();data=ffmpeg(['-i',row[1],'-frames:v','1','-vf','scale=640:480:force_original_aspect_ratio=decrease','-f','image2pipe','-c:v','png','-'],ctx,timeout=20)
+                ctx.check();expected=identity(row[1])
+                if row[2]=='video':
+                    if metadata and metadata.get('identity')==expected:
+                        duration,fps=metadata['duration'],metadata['fps']
+                    else:
+                        meta=probe(row[1],ctx)
+                        duration=float(meta.get('duration') or 0);fps=float(meta.get('fps') or 0)
+                    if not math.isfinite(duration) or duration<=0:duration=0.
+                    if not math.isfinite(fps) or fps<=0:fps=0.
+                    seconds=float(seconds)
+                    if not math.isfinite(seconds):raise ValueError('Poziție invalidă')
+                    position=max(0.,min(seconds,max(0.,duration-(1/fps if fps else .05))))
+                zoom=float(zoom)
+                if not math.isfinite(zoom):raise ValueError('Zoom invalid')
+                zoom=max(1.,min(zoom,4.))
+                filters='scale=420:320:force_original_aspect_ratio=decrease'
+                if row[2]=='photo' and zoom>1:
+                    filters=rf'format=rgb24,crop=max(1\,trunc(iw/{zoom})):max(1\,trunc(ih/{zoom})),'+filters
+                seek=['-ss',f'{position:.6f}'] if position else []
+                data=ffmpeg([*seek,'-i',row[1],'-frames:v','1','-vf',filters,'-f','image2pipe','-c:v','png','-'],ctx,timeout=20)
+                if not data:raise ValueError('Cadrul nu a putut fi decodat')
+                if identity(row[1])!=expected:
+                    expected=None;data=None;raise ValueError('Fișier schimbat în timpul preview')
+            except Cancelled:raise
             except Exception as e:
-                from .jobs import Cancelled
-                if isinstance(e,Cancelled):raise
                 error=str(e)[:250]
+                # Permit explicit sorting by filename when decode fails, but
+                # never authorize movement of a changed/missing preview file.
+                try:
+                    if expected is not None and identity(row[1])!=expected:expected=None
+                except (OSError,ValueError):expected=None
+                if expected is None:data=None
         total,done=self.totals()
-        return {'row':row,'image':data,'error':error,'total':total,'done':done or 0,'destinations':self.destinations()}
+        return {'row':row,'image':data,'error':error,'total':total,'done':done or 0,'destinations':self.destinations(),
+                'identity':expected,'duration':duration,'fps':fps,'position':position,'zoom':zoom}
     def close(self):self.db.close()
     def __enter__(self):return self
     def __exit__(self,*exc):self.close()

@@ -5,7 +5,7 @@ import base64
 from queue import Queue, Empty, Full
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from .jobs import Worker
+from .jobs import Worker, Cancelled
 from .modules import analyze
 from .files import Journal
 from .sorter import SortSession
@@ -48,6 +48,7 @@ class App(tk.Tk):
 
     def clear(self):
         self.sort_token+=1
+        self.sort_undo=None
         for key in self.sort_keys:self.unbind(key)
         self.sort_keys.clear()
         for child in self.body.winfo_children(): child.destroy()
@@ -85,36 +86,84 @@ class App(tk.Tk):
         right=ttk.Frame(split,padding=4);right.pack(side='right',fill='both',expand=True)
         image=ttk.Label(left,text='Alege folderul');image.pack(fill='both',expand=True)
         caption=tk.StringVar();ttk.Label(left,textvariable=caption,wraplength=390).pack()
-        targets=ttk.Frame(right);targets.pack(fill='both',expand=True)
+        seek=tk.StringVar(value='0');zoom=tk.StringVar(value='1')
+        preview_controls=ttk.Frame(left);preview_controls.pack(fill='x',pady=3)
+        ttk.Label(preview_controls,text='Secunde:').pack(side='left')
+        ttk.Entry(preview_controls,textvariable=seek,width=8).pack(side='left')
+        ttk.Label(preview_controls,text='Zoom foto:').pack(side='left',padx=(8,0))
+        zoom_box=ttk.Combobox(preview_controls,textvariable=zoom,values=('1','2','3','4'),width=3,state='readonly')
+        zoom_box.pack(side='left')
+        target_scroll=ttk.Frame(right);target_scroll.pack(fill='both',expand=True)
+        canvas=tk.Canvas(target_scroll,highlightthickness=0,height=100,width=220)
+        scrollbar=ttk.Scrollbar(target_scroll,orient='vertical',command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side='right',fill='y');canvas.pack(side='left',fill='both',expand=True)
+        targets=ttk.Frame(canvas);target_window=canvas.create_window(0,0,window=targets,anchor='nw')
+        targets.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(target_window,width=e.width))
         key=tk.StringVar();folder=tk.StringVar()
         ttk.Label(right,text='Tastă (literă/cifră) și nume subfolder').pack(anchor='w')
         ttk.Entry(right,textvariable=key,width=5).pack(anchor='w');ttk.Entry(right,textvariable=folder).pack(fill='x')
-        current={'root':None,'id':None,'busy':False,'image':None,'keys':set()}
-        def enqueue(action,root=None,token_override=None):
+        current={'root':None,'id':None,'busy':False,'image':None,'keys':set(),
+                 'identity':None,'duration':0.,'fps':0.,'position':0.,'kind':None}
+        def enqueue(action,root=None,seconds=0.,scale=1.,metadata=None):
             if current['busy']:return
             root=root or current['root']
             if not root:return
             current['busy']=True
             def job(ctx):
+                if token!=self.sort_token and action is None:return 'Preview anterior abandonat'
+                payload={'error':'','row':None,'destinations':[],'total':0,'done':0,'image':None}
                 try:
                     with SortSession(self.state_dir,root) as session:
                         session.load(ctx)
-                        if action:action(session,ctx)
-                        payload=session.preview(ctx)
+                        action_error=''
+                        if action:
+                            try:action(session,ctx)
+                            except Cancelled:raise
+                            except Exception as e:action_error=str(e)
+                        if token!=self.sort_token:return 'Sesiune anterioară; preview abandonat'
+                        payload=session.preview(ctx,seconds,scale,metadata)
+                        if action_error:payload['error']=action_error+' · '+payload['error']
+                except Cancelled as e:
+                    payload['error']=str(e)
+                    raise
                 except Exception as e:
-                    payload={'error':str(e),'row':None,'destinations':[],'total':0,'done':0,'image':None}
-                try:self.sort_updates.get_nowait()
-                except Empty:pass
-                self.sort_updates.put_nowait((token,payload))
+                    payload['error']=str(e)
+                finally:
+                    if token==self.sort_token:
+                        try:self.sort_updates.get_nowait()
+                        except Empty:pass
+                        self.sort_updates.put_nowait((token,payload))
                 return payload['error'] or 'Preview pregătit'
             if not self.submit('Media Sorter',job):current['busy']=False
         def load():
             if current['busy'] or not source.get().strip():return
-            current['root']=Path(source.get().strip());current['id']=None; enqueue(None)
+            current['root']=Path(source.get().strip());current['id']=None;current['identity']=None
+            enqueue(None)
         def move(action):
             if current['busy'] or current['id'] is None:return
+            if action!='s' and current['identity'] is None:
+                messagebox.showwarning('Preview','Reîncarcă fișierul înainte de mutare.');return
             if action=='x' and not messagebox.askyesno('Ștergere recuperabilă','Mută fișierul în carantină?'):return
-            item=current['id'];enqueue(lambda session,ctx:session.apply(item,action,ctx))
+            item=current['id'];expected=current['identity']
+            enqueue(lambda session,ctx:session.apply(item,action,ctx,expected))
+        def reposition(delta=None):
+            if current['busy'] or current['id'] is None:return
+            if delta not in (None,0.) and current['kind']!='video':return
+            try:
+                position=float(seek.get()) if delta is None else current['position']+delta
+                scale=float(zoom.get())
+                if not (0<=position<float('inf') or delta is not None):raise ValueError()
+            except ValueError:
+                messagebox.showwarning('Preview','Introdu o poziție numerică în secunde.');return
+            metadata={k:current[k] for k in ('identity','duration','fps')}
+            enqueue(None,seconds=max(0.,position),scale=scale,metadata=metadata)
+        ttk.Button(preview_controls,text='Salt',command=reposition).pack(side='left',padx=2)
+        step_controls=ttk.Frame(left);step_controls.pack(pady=2)
+        ttk.Button(step_controls,text='− cadru ~',command=lambda:reposition(-1/(current['fps'] or 25))).pack(side='left')
+        ttk.Button(step_controls,text='+ cadru ~',command=lambda:reposition(1/(current['fps'] or 25))).pack(side='left')
+        zoom_box.bind('<<ComboboxSelected>>',lambda e:reposition(0.) if current['kind']=='photo' else zoom.set('1'))
         def add(create):
             root=current['root'];k=key.get().strip();name=folder.get().strip()
             if not root or current['busy']:return
@@ -128,14 +177,20 @@ class App(tk.Tk):
             enqueue(lambda session,ctx:session.add_destination(k,p,create))
         ttk.Button(right,text='Creează folder',command=lambda:add(True)).pack(fill='x')
         ttk.Button(right,text='Alege folder existent',command=lambda:add(False)).pack(fill='x')
+        def unlink_target():
+            k=key.get().strip().lower()
+            if k in current['keys'] and messagebox.askyesno('Elimină asociere','Elimină tasta din sesiune, fără a șterge folderul sau fișierele?'):
+                enqueue(lambda session,ctx:session.remove_destination(k))
+        ttk.Button(right,text='Elimină asociere tastă (nu folder)',command=unlink_target).pack(fill='x')
         controls=ttk.Frame(right);controls.pack(fill='x',pady=4)
         ttk.Button(controls,text='Skip (S)',command=lambda:move('s')).pack(side='left')
         ttk.Button(controls,text='Delete (X)',command=lambda:move('x')).pack(side='left')
-        ttk.Button(controls,text='Undo (Z)',command=lambda:enqueue(lambda session,ctx:session.undo(ctx))).pack(side='left')
+        self.sort_undo=lambda:enqueue(lambda session,ctx:session.undo(ctx))
+        ttk.Button(controls,text='Undo (Z)',command=self.sort_undo).pack(side='left')
         ttk.Button(right,text='Încarcă / reia sursa',command=load).pack(fill='x')
-        ttk.Label(right,text='Preview cadru static. Player, zoom, prefetch, editare foldere și recuperarea completă a sesiunii rămân de finalizat.',wraplength=320).pack(anchor='w')
+        ttk.Label(right,text='Salt în clip, pas aproximativ după FPS și zoom foto. Redare continuă/audio, prefetch și editarea folderelor rămân de finalizat.',wraplength=320).pack(anchor='w')
         def keypress(event):
-            if isinstance(event.widget,(ttk.Entry,tk.Entry)):return
+            if isinstance(event.widget,(ttk.Entry,tk.Entry,ttk.Combobox)):return
             k=event.char.lower()
             if k=='z':enqueue(lambda session,ctx:session.undo(ctx))
             elif k in current['keys'] or k in ('s','x'):move(k)
@@ -146,7 +201,11 @@ class App(tk.Tk):
                 t,payload=self.sort_updates.get_nowait()
                 if t==token:
                     current['busy']=False;row=payload['row'];current['id']=row[0] if row else None
-                    caption.set((Path(row[1]).name if row else 'Fără fișier disponibil')+f" · {payload['done']}/{payload['total']} · "+payload['error'])
+                    for field in ('identity','duration','fps','position'):current[field]=payload.get(field,0. if field!='identity' else None)
+                    current['kind']=row[2] if row else None
+                    seek.set(f"{current['position']:.3f}");zoom.set(str(int(payload.get('zoom',1))))
+                    meta=f" · {current['position']:.2f}/{current['duration']:.2f}s · {current['fps']:.2f} FPS" if current['kind']=='video' else ''
+                    caption.set((Path(row[1]).name if row else 'Fără fișier disponibil')+f" · {payload['done']}/{payload['total']}"+meta+' · '+payload['error'])
                     if payload['image']:
                         try:current['image']=tk.PhotoImage(data=base64.b64encode(payload['image']));image.configure(image=current['image'],text='')
                         except tk.TclError:image.configure(image='',text='Preview indisponibil')
@@ -261,6 +320,8 @@ class App(tk.Tk):
         except RuntimeError as e: messagebox.showerror('Media Toolkit',str(e));return False
 
     def undo(self):
+        if self.sort_undo is not None:
+            self.sort_undo();return
         def action(ctx):
             with Journal(self.state_dir/'journal.sqlite3') as journal: return journal.undo(ctx)
         self.submit('Undo',action)
