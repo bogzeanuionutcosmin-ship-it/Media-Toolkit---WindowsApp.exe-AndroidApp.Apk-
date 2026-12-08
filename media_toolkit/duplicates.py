@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 from .catalog import Catalog
-from .files import Journal, digest, identity, available
+from .files import Journal, digest, identity, available, route_empty_media
 
 
 def letters(index):
@@ -14,7 +14,7 @@ def letters(index):
 
 def exact_duplicates(root,state,kind,recursive,ctx):
     root=Path(root).absolute(); prefix='Video' if kind=='video' else 'Foto'
-    matches=groups=failed=0
+    matches=groups=failed=corrupt=0
     destination=root/'Duplicate exacte'
     number=0
     if destination.is_dir():
@@ -30,6 +30,11 @@ def exact_duplicates(root,state,kind,recursive,ctx):
         index.db.execute('CREATE TABLE identities(id INTEGER PRIMARY KEY, dev TEXT, inode TEXT)')
         for i,row in enumerate(index.rows(kind),1):
             ctx.check(); item,path,size,mtime,_,_=row
+            if size==0:
+                try:
+                    if route_empty_media(path,root,journal,ctx):corrupt+=1
+                except (OSError,ValueError):failed+=1
+                continue
             if not index.db.execute('SELECT 1 FROM candidates WHERE size=?',(size,)).fetchone():continue
             try:
                 before=identity(path)
@@ -63,4 +68,4 @@ def exact_duplicates(root,state,kind,recursive,ctx):
                     journal.move(src,dest,ctx,expected=expected); matches+=1; k+=1
                 except (OSError,ValueError):failed+=1
                 ctx.progress(matches,total,f'Grupuri exacte: {groups}; mutate: {matches}; erori: {failed}')
-    return f'Etapă exactă: {groups} grupuri; {matches} fișiere mutate; {failed} erori. Unice și probabile nemodificate.'
+    return f'Etapă exactă: {groups} grupuri; {matches} fișiere mutate; {corrupt} fișiere goale în Corupte; {failed} erori. Unice și probabile nemodificate.'

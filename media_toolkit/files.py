@@ -146,3 +146,16 @@ def available(dest):
         p = Path(dest).with_name(f'{Path(dest).stem} ({i}){Path(dest).suffix}')
         i += 1
     return p
+
+
+def route_empty_media(src,root,journal,ctx,expected=None):
+    """Only a demonstrably empty regular input is automatically classified here.
+    Unsupported codecs and failed probes must not be equated with corruption.
+    """
+    src=Path(src).absolute();root=Path(root).absolute();ident=identity(src)
+    if expected is not None and ident!=expected:raise ValueError('Fișier schimbat')
+    if ident[2]!=0:return False
+    destination=root/'Corupte'/src.name
+    if src==destination:return True
+    journal.move(src,available(destination),ctx,kind='corrupt-empty',expected=ident)
+    return True

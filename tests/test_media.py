@@ -21,6 +21,11 @@ class Media(unittest.TestCase):
         self.assertIn('2 fișiere mutate',result); self.assertTrue((self.src/'same_size.mp4').exists());self.assertEqual({p.name for p in (self.src/'Duplicate exacte').iterdir()},{'Video1_a.mp4','Video1_b.mp4'})
         with Journal(self.state/'journal.sqlite3') as journal:journal.undo(context());journal.undo(context())
         self.assertTrue(self.clip.exists());self.assertTrue((self.src/'duplicate.mp4').exists())
+    def test_analyzer_detects_actual_content(self):
+        from media_toolkit.modules import analyze
+        mislabeled=self.src/'looks_like_avi.avi';self.clip.rename(mislabeled)
+        result=analyze(self.src,self.state,'Format',False,context())
+        self.assertIn('Mutate: 1',result);self.assertTrue((self.src/'MP4'/mislabeled.name).is_file())
     def test_converter_valid_then_move(self):
         dest=convert_one(self.clip,self.out,'mkv',context(),self.state)
         self.assertEqual(dest.name,'demo_Converted.mkv'); self.assertEqual(probe(dest,context())['width'],128)

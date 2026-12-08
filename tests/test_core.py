@@ -47,10 +47,10 @@ class Core(unittest.TestCase):
         with Journal(self.state/'journal.sqlite3') as j:j.undo(context())
         self.assertEqual(src.read_bytes(),b'original')
     def test_sort_format_collision(self):
-        (self.root/'a.mp4').write_bytes(b'a'); (self.root/'b.jpg').write_bytes(b'b'); (self.root/'MP4').mkdir(); (self.root/'MP4'/'a.mp4').write_bytes(b'existing')
+        mp4=b'\x00\x00\x00\x18ftypisom'; jpg=b'\xff\xd8\xfftest'; (self.root/'a.mp4').write_bytes(mp4); (self.root/'b.jpg').write_bytes(jpg); (self.root/'MP4').mkdir(); (self.root/'MP4'/'a.mp4').write_bytes(b'existing')
         result=analyze(self.root,self.state,'Format',False,context())
         self.assertIn('Mutate: 2',result); self.assertEqual((self.root/'MP4'/'a.mp4').read_bytes(),b'existing')
-        self.assertEqual((self.root/'MP4'/'a (1).mp4').read_bytes(),b'a'); self.assertEqual((self.root/'JPG'/'b.jpg').read_bytes(),b'b')
+        self.assertEqual((self.root/'MP4'/'a (1).mp4').read_bytes(),mp4); self.assertEqual((self.root/'JPG'/'b.jpg').read_bytes(),jpg)
     def test_worker_serial(self):
         worker=Worker(); order=[]; done=threading.Event()
         def job(n):
@@ -102,3 +102,14 @@ class FileIdentity(unittest.TestCase):
                 self.assertIn('2 fișiere mutate',result)
                 with Journal(state/'journal.sqlite3') as journal:journal.undo(context());journal.undo(context())
                 self.assertTrue((root/'a.jpg').exists());self.assertTrue((root/'b.jpg').exists())
+
+class Corruption(unittest.TestCase):
+    def test_shared_corrupt_folder_only_empty(self):
+        from media_toolkit.duplicates import exact_duplicates
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'source';root.mkdir();state=Path(tmp)/'state';(root/'empty.mp4').touch();(root/'empty.jpg').touch()
+            self.assertIn('1 fișiere goale',exact_duplicates(root,state,'video',False,context()))
+            self.assertIn('corupte (goale): 1',analyze(root,state,'Format',False,context()))
+            self.assertEqual({p.name for p in (root/'Corupte').iterdir()},{'empty.mp4','empty.jpg'})
+            with Journal(state/'journal.sqlite3') as journal:journal.undo(context());journal.undo(context())
+            self.assertTrue((root/'empty.mp4').exists());self.assertTrue((root/'empty.jpg').exists())

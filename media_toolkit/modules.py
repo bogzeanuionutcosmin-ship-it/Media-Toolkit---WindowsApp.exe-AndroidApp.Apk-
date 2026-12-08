@@ -2,14 +2,14 @@
 from pathlib import Path
 from .catalog import Catalog
 from .engine import probe, MediaError
-from .files import Journal, available, identity
+from .files import Journal, available, identity, route_empty_media
+from .formats import detect_format
 
 
 def category(row, mode, ctx):
     _,path,_,_,kind,ext = row
     if mode=='Format':
-        # Extension-based first pass. Do not label unknown formats as corrupted.
-        return ext[1:].upper()
+        return detect_format(path,ctx)
     if mode in ('Durată','FPS') and kind!='video': return None
     meta=probe(path,ctx)
     if mode=='Rezoluție':
@@ -26,7 +26,7 @@ def category(row, mode, ctx):
 def analyze(root, state, mode, recursive, ctx):
     root=Path(root).absolute()
     if mode not in ('Format','Durată','FPS','Rezoluție'): raise ValueError('Mod necunoscut')
-    moved=skipped=failed=0
+    moved=skipped=failed=corrupt=0
     with Journal(state/'journal.sqlite3') as journal, Catalog(state) as index:
         n=index.scan(root,ctx,recursive)
         for i,row in enumerate(index.rows(),1):
@@ -34,6 +34,8 @@ def analyze(root, state, mode, recursive, ctx):
             try:
                 ident=identity(src)
                 if ident[2:]!=[size,mtime]: raise ValueError('Fișier schimbat după scanare')
+                if size==0 and route_empty_media(src,root,journal,ctx,ident):
+                    corrupt+=1;ctx.progress(i,n,f'Corupte (goale): {corrupt}');continue
                 label=category(row,mode,ctx)
                 if not label: skipped+=1
                 else:
@@ -46,4 +48,4 @@ def analyze(root, state, mode, recursive, ctx):
                 index.db.execute('INSERT INTO errors VALUES(?,?)',(p,str(e)))
             ctx.progress(i,n,f'Mutate: {moved} · omise: {skipped} · erori: {failed}')
         scan_errors=index.db.execute('SELECT COUNT(*) FROM errors').fetchone()[0]-failed
-    return f'Mutate: {moved}; omise: {skipped}; erori: {failed+scan_errors}. Undo disponibil.'
+    return f'Mutate: {moved}; omise: {skipped}; corupte (goale): {corrupt}; erori: {failed+scan_errors}. Undo disponibil.'

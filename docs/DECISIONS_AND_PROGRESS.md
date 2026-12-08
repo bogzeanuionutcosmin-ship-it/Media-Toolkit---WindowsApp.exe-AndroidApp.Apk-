@@ -50,3 +50,6 @@ First native Windows CI found an NTFS identifier overflow; corrected losslessly 
 
 ### Windows checkpoint — milestone 5
 Native Windows workflow 47990199628 succeeded and retained a development EXE for corrected checkpoint 25976b2. Subsequent visual candidate prototype (read-only, all three depth choices) and local media fixtures are in progress. 18 Linux tests passed, native UI smoke added; CI revalidation needed on the new HEAD. No release. Follow-up: integrate accurate automatic probable matching, quality/renaming, full media features, real-PC testing and package dependencies.
+
+### Windows checkpoint — milestone 6
+Windows CI on 39f94fb passed 19/19 and built dev EXE (run 47990568673). Added content-based format detection and shared safe routing of empty media; local 20 pass / 1 native smoke skip. Latest CI must validate these changes. Next work remains large: accurate automatic probable grouping, all transforms/duration matching, quality/renaming, full Media Sorter playback/editing, persistent queue and robust crash recovery, complete converter/cut/repair/enhance/thumbnail behavior, actual PC compatibility and distribution. Continue Windows only; do not start APK.
