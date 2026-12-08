@@ -56,7 +56,7 @@ def error(a,b):return sum(abs(x-y) for x,y in zip(a[0],b[0]))/SIZE
 def close_frame(a,b):
     if a[1] is None or b[1] is None:
         return a[1] is None and b[1] is None and error(a,b)<=5
-    return (a[1][0]^b[1][0]).bit_count()<=10 and abs(a[1][1]-b[1][1])<=15 and error(a,b)<=9
+    return (a[1][0]^b[1][0]).bit_count()<=12 and abs(a[1][1]-b[1][1])<=15 and error(a,b)<=9
 
 
 def diverse(seq):

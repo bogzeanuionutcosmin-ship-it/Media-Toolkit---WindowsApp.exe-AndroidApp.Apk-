@@ -69,6 +69,15 @@ class Intro(unittest.TestCase):
         shutil.copyfile(self.src/'clip0.mp4',self.src/'third.mp4')
         with patch('media_toolkit.intro.CAP',1):scan_intros(self.src,self.state,context(),6.)
         self.assertIn(('ambiguous',None,0),self.rows())
+    def test_reencoded_intro_at_different_resolution_and_fps(self):
+        resized=self.root/'resized';resized.mkdir()
+        for i,(col,size,rate) in enumerate((('red','96x72','15'),('blue','160x120','25'))):
+            ffmpeg(['-i',self.reference,'-f','lavfi','-i',f'color={col}:size=128x96:rate=20:d=2',
+                '-filter_complex',f'[0:v][1:v]concat=n=2:v=1:a=0,scale={size},fps={rate}[v]',
+                '-map','[v]','-c:v','libx264','-threads','1','-crf','25',resized/f'{i}.mp4'],context())
+        summary=scan_intros(resized,self.state,context(),6.)
+        self.assertIn('Intro propuse: 2',summary)
+        self.assertEqual(self.rows(),[('proposed',3.5,1)]*2)
     def test_selected_model_fragment_not_entire_clip(self):
         model=self.root/'with_preamble.mp4'
         ffmpeg(['-f','lavfi','-i','color=red:size=128x96:rate=20:d=2','-i',self.reference,

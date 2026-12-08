@@ -77,3 +77,5 @@ Milestone 12 hosted run 48001211141 passed 77/77 and built development EXE, incl
 
 ### Windows checkpoint — milestone 14
 Milestone 13 native run 48003994348 passed 85/85 tests and built dev EXE. Intro screen now supports common dynamic prefix proposals and user-selected reference fragment, 2 FPS/9×9 bounded sampling, disk-backed positional paired-band index, candidate cap and ambiguity hold. Read-only scan creates CSV/SQLite; explicit reviewed application creates verified new MP4s and keeps all originals. Seven real-media/negative/saturation tests passed; full local regression 90 passed / 2 native skips, native regression pending. See [milestone 14](WINDOWS_IMPLEMENTATION.md) for limitations. Next: Frame Extractor including damaged media, Thumbnail Fixer, repair/enhance, remaining Windows acceptance. No Android/release.
+
+Milestone 14 follow-up: native 48004748498 passed 92/92 + dev EXE. Narrow hash-gate correction (10→12 bits, unchanged RGB/temporal safeguards) addresses missed reencoded shared intro at differing resolutions/FPS; all 8 focused Intro tests pass, native rerun required.
