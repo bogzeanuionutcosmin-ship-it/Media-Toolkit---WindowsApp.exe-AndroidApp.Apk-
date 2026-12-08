@@ -8,8 +8,17 @@ from unittest.mock import patch
 from media_toolkit.engine import ffmpeg,MediaError
 from media_toolkit.jobs import Cancelled,PROFILES
 from media_toolkit.media_health import verified_video
-from media_toolkit.video_enhance import EnhanceOptions,enhance_video,build_filters
+from media_toolkit.video_enhance import EnhanceOptions,enhance_video,build_filters,capabilities
 from test_core import context
+
+
+class FilterListing(unittest.TestCase):
+    def test_flag_width_and_signature_variants(self):
+        for listing in (b" ... unsharp V->V Sharpen\n T.C scale V->V Scale",
+                        b" .. unsharp V->V Sharpen\r\n T. scale V->V Scale",
+                        b" unsharp V -> V Sharpen\n T . scale V->V Scale"):
+            with patch('media_toolkit.video_enhance.run_tool',return_value=b"Filters:\n T = Timeline\n"+listing):
+                self.assertEqual(capabilities(context()),{'unsharp','scale'})
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg missing')

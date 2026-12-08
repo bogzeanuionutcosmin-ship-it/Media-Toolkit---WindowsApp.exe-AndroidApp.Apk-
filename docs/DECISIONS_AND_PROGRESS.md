@@ -88,3 +88,5 @@ Milestone 15 hosted 48006557722 passed 99/99 and built dev EXE. Thumbnail Fixer 
 
 ### Windows checkpoint — milestone 17
 Milestone 16 hosted run 48007168348 passed 109/109 and built dev EXE (actual Shell probe passed). Enhance now offers composable CPU filters, stabilization, resolution/FPS and optional constrained motion interpolation, bounded comparative preview and staged decoded verification; source remains untouched. Five focused real-media tests passed locally. Conventional filters only; no AI/GPU or target-PC validation. See [milestone 17](WINDOWS_IMPLEMENTATION.md). Outstanding Windows acceptance and remaining module/queue gaps are documented. No Android or release.
+
+Milestone 17 follow-up: native 48007712402 found 5 Enhance errors from the fixed-width FFmpeg capability parser; all other 109 tests passed. Parser now recognizes typed signatures with variable flag widths, including CRLF and unflagged listings. Focused real-media tests and listing regression passed locally. Native revalidation required.

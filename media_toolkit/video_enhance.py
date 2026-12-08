@@ -71,8 +71,10 @@ def capabilities(ctx):
     raw=run_tool('ffmpeg',['-hide_banner','-filters'],ctx,timeout=10)
     names=set()
     for line in raw.decode('utf-8','replace').splitlines():
-        bits=line.split()
-        if len(bits)>=3 and len(bits[0])==3 and '->' in bits[2]:names.add(bits[1])
+        # FFmpeg releases vary in the number of flag columns. Identify a
+        # filter by its name and typed input/output signature, not flag width.
+        match=re.match(r"^\s*(?:[A-Z.]+\s+)*([a-zA-Z0-9_]+)\s+[AVN|]+\s*->\s*[AVN|]+(?:\s|$)",line)
+        if match:names.add(match.group(1))
     return names
 
 
