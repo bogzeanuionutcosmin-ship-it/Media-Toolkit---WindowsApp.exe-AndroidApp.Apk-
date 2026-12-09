@@ -110,3 +110,6 @@ Added offline source/frozen doctor command and UI, synthetic CPU encode/decode a
 
 ### Windows checkpoint — milestone 23
 Milestone 22 hosted 48021669018 passed 152/152 and the frozen EXE doctor (actual compiled app), produced manifest and dev artifact. Full duplicate analysis gains bounded optional LRU visual-signature cache with file/tool/depth version keys and content-anchor validation; SHA-256 exact matches still recomputed, grouping unchanged. Four focused and 25 combined local tests pass. Local synthetic six-clip rescans 4.118s cold / 0.207s warm; full/native regression pending. See [milestone 23](WINDOWS_IMPLEMENTATION.md). Windows/physical acceptance and final distribution remain open; no Android.
+
+### Windows checkpoint — milestone 24
+Milestone 23 hosted 48022471143: 156/156, frozen EXE doctor and artifact successful. File Analyzer now emits bounded streamed CSV audit with collision-safe destinations, Undo IDs, error and completion markers; rejects invalid duration/FPS metadata. Four focused tests added, not yet executed in this session. Native CI pending. Windows first; no final release/APK.
