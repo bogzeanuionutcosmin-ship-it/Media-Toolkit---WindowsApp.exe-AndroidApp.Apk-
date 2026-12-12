@@ -134,3 +134,6 @@ Owner clarified quality-first, no package size cap, up to ~90% resources where a
 
 ### Windows checkpoint — milestone 30
 Milestone 29 native run 48981794420 passed 182 tests and frozen checks. Added ongoing 3-second Windows CPU/RAM sampling with hysteresis for subsequent subprocess thread requests; preserves quality and avoids interrupting an active encoder. Five focused tests pending native CI. Thresholds provisional; no live encoder reconfiguration/hard cap, bundled FFmpeg and target PC acceptance pending.
+
+### Windows checkpoint — milestone 31
+Milestone 30 native 48987995495 passed 187 tests and frozen checks. Added private local FFmpeg/ffprobe/ffplay bundle path, SHA-256 verified staging, manifest gate and isolated PATH frozen testing. CI does not upload the bundled variant. New tests pending. Corresponding source/licensing and old hardware verification remain required before distribution.

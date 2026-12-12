@@ -39,3 +39,9 @@ jobs:
           name: MediaToolkit-Windows-dev
           path: dist/MediaToolkit/
           retention-days: 7
+      - name: Validate private bundled runtime without external FFmpeg PATH (no upload)
+        shell: pwsh
+        run: |
+          $bin = python -c "from pathlib import Path; from media_toolkit.engine import find_tool; print(Path(find_tool('ffmpeg')).parent)"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot locate installed CI media binaries' }
+          ./tools/build-windows-dev.ps1 -SkipSourceTests -FFmpegBin $bin

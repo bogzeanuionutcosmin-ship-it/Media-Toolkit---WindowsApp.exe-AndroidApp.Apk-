@@ -38,3 +38,9 @@ class PackageVerification(unittest.TestCase):
     def test_manifest_requires_exe(self):
         self.rows[0]['path'] = 'other'; (self.root / 'other').write_bytes(b'fixture'); self.write_manifest()
         with self.assertRaises(ValueError): verify_package(self.root)
+
+    def test_bundled_manifest_requires_three_tools(self):
+        data=json.loads(self.manifest.read_text(encoding='utf-8-sig'))
+        data['ffmpeg_included']=True
+        self.manifest.write_text(json.dumps(data),encoding='utf-8')
+        with self.assertRaises(ValueError):verify_package(self.root)

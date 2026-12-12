@@ -67,4 +67,8 @@ def verify_package(root):
             raise ValueError(f'Fișier modificat: {name}')
     if 'mediatoolkit.exe' not in seen:
         raise ValueError('Executabilul lipsește din manifest')
+    if data.get('ffmpeg_included') is True:
+        required = {'tools/ffmpeg.exe','tools/ffprobe.exe','tools/ffplay.exe'}
+        if not required.issubset(seen):
+            raise ValueError('Runtime FFmpeg incomplet în manifest')
     return len(seen)

@@ -61,3 +61,13 @@ $p.ExitCode
 ```
 
 Autotestul creează un clip și o imagine sintetice într-un director temporar, exercită cele zece module (miniatura poate necesita verificare manuală) și salvează rezultatele/timpii în JSON. Nu scanează colecția personală și nu transmite date. Codul 0 indică trecerea verificărilor de bază obligatorii; codul 2 indică o problemă. Nu este test de performanță pe volume mari, validare a tuturor funcțiilor, test de interfață sau acceptare finală. Constructorul Windows execută și această verificare pentru pachetul de dezvoltare înainte de upload.
+
+## Pachet portabil privat, cu FFmpeg inclus (opțional)
+
+Constructorul acceptă un folder bin de încredere, pregătit local, cu ffmpeg.exe, ffprobe.exe, ffplay.exe din același build și DLL-urile din același director dacă este necesar. Folosește un build autonom sau cu DLL-uri locale. Nu se descarcă nimic automat.
+
+```powershell
+powershell -NoProfile -File tools/build-windows-dev.ps1 -FFmpegBin 'C:\FFmpeg\bin'
+```
+
+Rezultatul privat se găsește în dist/MediaToolkit. Testele EXE rulează cu PATH redus la directoarele Windows și verifică explicit că toate cele trei instrumente provin din folderul tools. Manifestul consemnează includerea runtime-ului și hash-urile. CI păstrează artefactul obișnuit fără FFmpeg, apoi verifică separat un build privat cu runtime-ul instalat pentru teste; nu încarcă acel pachet cu binarele FFmpeg. Pachetul privat nu este un release autorizat pentru redistribuire. Notificările/licențele, sursa corespunzătoare pentru FFmpeg și bibliotecile incluse, compatibilitatea CPU/Windows și condițiile de distribuție trebuie verificate înainte de publicare. Vezi https://ffmpeg.org/legal.html și https://ffmpeg.org/doxygen/trunk/md_LICENSE.html.

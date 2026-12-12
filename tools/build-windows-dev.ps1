@@ -1,13 +1,15 @@
-# Development artifact only. No FFmpeg download or redistribution.
+# Development build. Optional private local FFmpeg runtime; no automatic download or redistribution.
 param(
     [string]$Python = "python",
-    [switch]$SkipSourceTests
+    [switch]$SkipSourceTests,
+    [string]$FFmpegBin = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Build-ul trebuie rulat pe Windows.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Push-Location $root
+$savedPath = $env:PATH
 try {
     & $Python -c "import sys; assert sys.version_info[:2] == (3,12), 'Python 3.12 required'"
     if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 indisponibil.' }
@@ -25,9 +27,23 @@ try {
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'EXE lipseste.' }
     Copy-Item -LiteralPath 'docs/WINDOWS_PORTABLE.md' -Destination (Join-Path $bundle 'README-WINDOWS.md')
     $localTools = Join-Path $bundle 'tools'
-    New-Item -ItemType Directory -Path $localTools -Force | Out-Null
-    'Local matching FFmpeg and ffprobe binaries may be placed here; FFplay is optional. No third-party media binaries included in this development artifact.' |
-        Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
+    $bundled = -not [string]::IsNullOrWhiteSpace($FFmpegBin)
+    if ($bundled) {
+        & $Python tools/stage_ffmpeg.py $FFmpegBin $localTools
+        if ($LASTEXITCODE -ne 0) { throw 'Private runtime staging failed.' }
+        'Private development runtime; do not redistribute without matching source, notices and license review.' |
+            Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
+        $env:PATH = (Join-Path $env:SystemRoot 'System32') + ';' + $env:SystemRoot
+        foreach ($name in @('ffmpeg.exe','ffprobe.exe','ffplay.exe')) {
+            if (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue) {
+                throw ('External media executable visible during isolated test: ' + $name)
+            }
+        }
+    } else {
+        New-Item -ItemType Directory -Path $localTools -Force | Out-Null
+        'Local matching FFmpeg and ffprobe binaries may be placed here; FFplay is optional. No third-party media binaries included in this development artifact.' |
+            Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
+    }
 
     # Execute the actual frozen app, not the source interpreter.
     $report = Join-Path ([System.IO.Path]::GetTempPath()) ('media-toolkit-frozen-' + [Guid]::NewGuid().ToString('N') + '.json')
@@ -39,6 +55,16 @@ try {
         $r = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
         if (-not $r.ready -or -not $r.system.frozen -or $r.smoke.frames -ne 50 -or $r.smoke.status -ne 'pass') {
             throw 'Frozen diagnostic result is not a verified synthetic CPU pass.'
+        }
+        if ($bundled) {
+            foreach ($name in @('ffmpeg','ffprobe','ffplay')) {
+                $tool = $r.tools.$name
+                $expected = Join-Path $localTools ($name + '.exe')
+                if (-not $tool.available -or -not [string]::Equals([System.IO.Path]::GetFullPath($tool.path), $expected, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    throw ('Frozen diagnostic did not use bundled tool: ' + $name)
+                }
+            }
+            Write-Host 'Bundled FFmpeg/FFprobe/FFplay resolved without external PATH.'
         }
         Write-Host ('Frozen diagnostic PASS; encode+verify seconds: ' + $r.smoke.encode_and_verify_seconds)
     } finally {
@@ -56,6 +82,7 @@ try {
     } finally {
         if (Test-Path -LiteralPath $acceptance -PathType Leaf) { Remove-Item -LiteralPath $acceptance }
     }
+    $env:PATH = $savedPath
     $files = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName | ForEach-Object {
         [ordered]@{
             path = $_.FullName.Substring($bundle.Length + 1).Replace('\','/')
@@ -69,7 +96,7 @@ try {
         schema = 1
         artifact = 'development-not-release'
         commit = [string]$commit
-        ffmpeg_included = $false
+        ffmpeg_included = $bundled
         frozen_doctor = 'pass'
         files = $files
     }
@@ -77,4 +104,4 @@ try {
     & $Python -m media_toolkit --verify-package $bundle
     if ($LASTEXITCODE -ne 0) { throw 'Package manifest verification failed.' }
     Write-Host ('Development bundle (not release): ' + $bundle)
-} finally { Pop-Location }
+} finally { $env:PATH = $savedPath; Pop-Location }
