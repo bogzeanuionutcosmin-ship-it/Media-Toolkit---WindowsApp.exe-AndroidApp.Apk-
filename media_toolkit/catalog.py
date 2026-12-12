@@ -10,12 +10,15 @@ PHOTO = frozenset('.jpg .jpeg .png .webp .gif .bmp .tiff .tif .heic .heif .avif 
 EXCLUDED = frozenset(s.casefold() for s in ('Duplicate exacte','Duplicate probabile','Corupte','Originale','Fixate','.media-toolkit-trash','Media Toolkit Results'))
 
 
-def entries(root: Path, recursive=False, on_error=lambda path, error: None):
+def entries(root: Path, recursive=False, on_error=lambda path, error: None, *, check=lambda: None):
     """No listdir, no traversal of links or junctions, bounded by directory depth."""
     def walk(directory):
+        check()
         try:
             with os.scandir(directory) as stream:
                 for entry in stream:
+                    # Even skipped non-media entries must be cancellable.
+                    check()
                     try:
                         if entry.is_symlink() or (hasattr(os.path, 'isjunction') and os.path.isjunction(entry.path)):
                             continue
@@ -33,6 +36,7 @@ def entries(root: Path, recursive=False, on_error=lambda path, error: None):
         except OSError as e:
             on_error(directory, e)
     yield from walk(root)
+    check()
 
 
 class Catalog:
@@ -57,9 +61,11 @@ class Catalog:
         batch, count, errors = [], 0, 0
         def fail(path,e):
             nonlocal errors
+            if Path(path).absolute() == root:
+                raise ValueError(f'Folder sursă inaccesibil: {root}') from e
             errors += 1
             self.db.execute('INSERT INTO errors VALUES(?,?)',(str(path),str(e)))
-        for item in entries(root, recursive, fail):
+        for item in entries(root, recursive, fail, check=ctx.check):
             ctx.check()
             if kind and item[3] != kind:
                 continue

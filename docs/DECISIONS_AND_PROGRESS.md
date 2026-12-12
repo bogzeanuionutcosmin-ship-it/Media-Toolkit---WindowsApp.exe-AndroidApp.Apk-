@@ -122,3 +122,6 @@ Milestone 24 correction hosted 48940385388 passed 161/161 and frozen dev build. 
 
 ### Windows checkpoint — milestone 26
 Added final cancellation and diagnostic spool-limit checks to the common FFmpeg subprocess adapter, with four focused regressions. Native validation pending; no release/APK. Previous milestone CI not awaited.
+
+### Windows checkpoint — milestone 27
+Milestone 26 hosted 48943071783 succeeded: 170 tests executed, frozen doctor, 995 package files verified. Improved cancellation during mixed-directory scans and converter inventory pause, root-access error reporting; four new tests await native validation. Windows first; no release/APK.

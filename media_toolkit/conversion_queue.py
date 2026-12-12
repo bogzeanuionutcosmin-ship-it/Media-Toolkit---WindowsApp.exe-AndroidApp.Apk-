@@ -87,24 +87,33 @@ class ConversionQueue:
 
     def _inventory(self,r,ctx,pause):
         source=Path(r['source']);job=r['id'];batch=[];errors=0;seen=0
-        def error(*_):
+        def error(path,exc):
             nonlocal errors
+            if Path(path).absolute()==source.absolute():
+                raise ValueError(f'Folder sursă inaccesibil: {source}') from exc
             errors+=1
         def flush():
             self.db.executemany('INSERT OR IGNORE INTO items(job,path,ident) VALUES(?,?,?)',batch);self.db.commit();batch.clear()
-        if source.is_file():
-            files=(source,)
-        else:
-            direct_directory_identity(source)
-            files=(Path(row[0]) for row in entries(source,False,error) if row[3]=='video')
-        for path in files:
+        class InventoryPaused(Exception):pass
+        def check():
             ctx.check()
-            if pause.is_set():flush();return False
-            try:
-                expected=identity(path)
-                batch.append((job,str(path.absolute()),json.dumps(expected)));seen+=1
-            except (OSError,ValueError):errors+=1
-            if len(batch)>=ctx.profile.scan_batch:flush();ctx.progress(seen,None,'Inventar conversie salvat')
+            if pause.is_set():raise InventoryPaused()
+        try:
+            if source.is_file():
+                files=(source,)
+            else:
+                direct_directory_identity(source)
+                files=(Path(row[0]) for row in entries(source,False,error,check=check) if row[3]=='video')
+            for path in files:
+                check()
+                try:
+                    expected=identity(path)
+                    batch.append((job,str(path.absolute()),json.dumps(expected)));seen+=1
+                except (OSError,ValueError):errors+=1
+                if len(batch)>=ctx.profile.scan_batch:flush();ctx.progress(seen,None,'Inventar conversie salvat')
+            check()
+        except InventoryPaused:
+            flush();return False
         flush()
         self.db.execute('UPDATE jobs SET inventory=1,detail=?,inventory_errors=? WHERE id=?',(f'Inventar: {seen}, erori acces: {errors}',errors,job));self.db.commit()
         return True

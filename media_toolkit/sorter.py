@@ -41,7 +41,7 @@ class SortSession(FolderActions):
             nonlocal errors
             if same_path(path,self.root):raise RuntimeError('Folder sursă inaccesibil; repetă inventarul') from error
             errors+=1
-        for path,_,_,kind,_ in entries(self.root,False,fail):
+        for path,_,_,kind,_ in entries(self.root,False,fail,check=ctx.check):
             ctx.check();batch.append((path,kind));count+=1
             if len(batch)>=ctx.profile.scan_batch:
                 self.db.executemany('INSERT OR IGNORE INTO items(path,kind) VALUES(?,?)',batch);self.db.commit();batch.clear();ctx.progress(count,None,f'Sortare: inventar {count}')
@@ -67,7 +67,7 @@ class SortSession(FolderActions):
             new=row.rowcount
             self.db.execute("UPDATE config SET value=CAST(value AS INTEGER)+? WHERE name='total'",(new,))
             self.db.commit();added+=new;batch.clear()
-        for path,_,_,kind,_ in entries(self.root,False,fail):
+        for path,_,_,kind,_ in entries(self.root,False,fail,check=ctx.check):
             ctx.check();batch.append((path,kind));seen+=1
             if len(batch)>=ctx.profile.scan_batch:
                 flush();ctx.progress(seen,None,f'Inventar Sorter: {added} noi')
