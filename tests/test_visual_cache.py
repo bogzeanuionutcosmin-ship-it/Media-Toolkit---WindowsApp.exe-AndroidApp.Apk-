@@ -38,6 +38,20 @@ class CacheSafety(unittest.TestCase):
             self.assertIsNone(cache.get(self.file,expected,'photo','Rapid',context()))
             self.assertEqual(cache.hits,1)
         finally:cache.close()
+    def test_edit_outside_legacy_anchor_invalidates_cache(self):
+        expected=identity(self.file)
+        cache=VisualCache(self.root,[self.tool])
+        try:
+            cache.put(self.file,expected,'photo','Rapid',100,0.,0.,self.sig,context())
+            atime=self.file.stat().st_atime_ns
+            # 10000 lies outside the three previously sampled 8 KiB ranges.
+            with self.file.open('r+b') as stream:
+                stream.seek(10000);stream.write(b'X')
+            os.utime(self.file,ns=(atime,expected[3]))
+            self.assertEqual(identity(self.file),expected)
+            self.assertIsNone(cache.get(self.file,expected,'photo','Rapid',context()))
+        finally:cache.close()
+
     def test_eviction_and_corrupt_payload(self):
         files=[self.root/f'{i}.jpg' for i in range(3)]
         for p in files:p.write_bytes(b'photo')
@@ -104,7 +118,7 @@ class CacheRealMedia(unittest.TestCase):
             self.assertIn('0 reutilizate, 2 noi',first)
             with patch('media_toolkit.duplicate_plan.probe',side_effect=AssertionError('reprobe')),patch('media_toolkit.duplicate_plan.rich_samples',side_effect=AssertionError('redecode')),patch('media_toolkit.duplicate_plan.digest',wraps=digest) as hashes:
                 second=full_duplicates(root,state,'photo','Medie',False,context(),apply=False)
-                self.assertEqual(hashes.call_count,2)
+                self.assertEqual(hashes.call_count,3)
             self.assertIn('2 reutilizate, 0 noi',second)
             plans=list(state.glob('duplicate-plan-*.sqlite3'));self.assertEqual(len(plans),2)
             results=[]

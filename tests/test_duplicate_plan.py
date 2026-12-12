@@ -1,5 +1,6 @@
 from pathlib import Path
 import shutil
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -9,7 +10,7 @@ from media_toolkit.catalog import Catalog
 from media_toolkit.duplicate_plan import (analyze_index, apply_plan, build_families,
     full_duplicates, plan_moves, strong_match)
 from media_toolkit.engine import ffmpeg
-from media_toolkit.files import Journal
+from media_toolkit.files import Journal, identity
 from test_core import context
 
 
@@ -48,6 +49,37 @@ class GroupRules(unittest.TestCase):
                 self.assertEqual(plan.execute("SELECT COUNT(*) FROM moves WHERE status='held'").fetchone()[0],2)
                 self.assertTrue(a.exists());self.assertEqual(b.read_bytes(),b'changed content')
             plan.close()
+
+    def test_same_size_same_mtime_edit_holds_whole_family(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'source';root.mkdir();state=Path(tmp)/'state'
+            a=root/'a.jpg';b=root/'b.jpg';a.write_bytes(b'photo');b.write_bytes(b'photo')
+            with Catalog(state) as index:
+                plan=sqlite3.connect(state/'test.sqlite3')
+                try:
+                    total=index.scan(root,context(),False,'photo')
+                    with patch('media_toolkit.duplicate_plan.probe',return_value={'width':100,'height':100,'fps':None,'duration':None}), patch('media_toolkit.duplicate_plan.rich_samples',return_value=[]):
+                        analyze_index(index,'photo','Rapid',context(),total)
+                    plan_moves(index,plan,root,'photo',context())
+                    expected=identity(b);atime=b.stat().st_atime_ns
+                    b.write_bytes(b'other');os.utime(b,ns=(atime,expected[3]))
+                    self.assertEqual(identity(b),expected)
+                    apply_plan(plan,state,context())
+                    self.assertEqual(plan.execute("SELECT COUNT(*) FROM moves WHERE status='held'").fetchone()[0],2)
+                    self.assertEqual(a.read_bytes(),b'photo');self.assertEqual(b.read_bytes(),b'other')
+                finally:plan.close()
+
+    def test_legacy_plan_refused_before_journal_creation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            plan=sqlite3.connect(':memory:')
+            try:
+                plan.execute('CREATE TABLE run(key TEXT,value TEXT)')
+                plan.execute("INSERT INTO run VALUES('status','ready')")
+                with self.assertRaisesRegex(ValueError,'Plan vechi'):
+                    apply_plan(plan,state,context())
+                self.assertFalse((state/'journal.sqlite3').exists())
+            finally:plan.close()
 
     def test_suffix_ab_reserved_with_large_exact_group(self):
         with tempfile.TemporaryDirectory() as tmp:

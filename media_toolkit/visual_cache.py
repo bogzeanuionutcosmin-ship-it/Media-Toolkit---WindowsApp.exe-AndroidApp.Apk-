@@ -1,8 +1,8 @@
 """Optional bounded, versioned cache of successfully decoded visual signatures.
 
 Never substitutes for SHA-256 exact duplicate verification or journal identity.
-A cheap content anchor guards against common same-metadata changes; it is not
-a full content checksum. Cache failure has no effect on source mutation logic.
+Full SHA-256 binds signatures to file content, even after same-metadata edits.
+Cache failure has no effect on source mutation logic.
 """
 from contextlib import contextmanager
 import base64
@@ -14,24 +14,20 @@ from pathlib import Path
 import sqlite3
 import zlib
 
-from .files import identity,_journal_lock
+from .files import identity,_journal_lock,digest
 from .jobs import Cancelled
 from .visual_transforms import RGB_BYTES
 
-VERSION=1
+VERSION=2
 MAX_BYTES=64*1024*1024
 MAX_ROWS=8192
 MAX_RAW=192*1024
-ANCHOR_BYTES=8192
-
-
 def anchor(path,expected,ctx):
-    size=expected[2];h=hashlib.blake2b(digest_size=16)
-    with Path(path).open('rb') as f:
-        for offset in sorted({0,max(0,(size-ANCHOR_BYTES)//2),max(0,size-ANCHOR_BYTES)}):
-            ctx.check();f.seek(offset);h.update(f.read(ANCHOR_BYTES))
+    ctx.check()
     if identity(path)!=expected:raise ValueError('Fișier schimbat')
-    return h.hexdigest()
+    h=digest(path,ctx)
+    if identity(path)!=expected:raise ValueError('Fișier schimbat')
+    return h
 
 
 def pack(pixels,duration,fps,sig):
@@ -113,13 +109,13 @@ class VisualCache:
             self.count,self.used=self.db.execute('SELECT COUNT(*),COALESCE(SUM(cost),0) FROM signatures').fetchone()
         except sqlite3.Error:pass
 
-    def get(self,path,expected,kind,level,ctx):
+    def get(self,path,expected,kind,level,ctx,*,content_hash=None):
         key=self._key(path,expected,kind,level)
         try:
             row=self.db.execute('SELECT anchor,payload,cost FROM signatures WHERE key=?',(key,)).fetchone()
             if row:
                 try:
-                    if anchor(path,expected,ctx)!=row[0]:raise ValueError('Ancora de conținut diferă')
+                    if (content_hash if content_hash is not None else anchor(path,expected,ctx))!=row[0]:raise ValueError('Conținutul diferă')
                     value=unpack(row[1])
                 except Cancelled:raise
                 except Exception:
@@ -131,10 +127,12 @@ class VisualCache:
         except (OSError,sqlite3.Error,ValueError,TypeError,zlib.error):self._rollback()
         self.misses+=1;return None
 
-    def put(self,path,expected,kind,level,pixels,duration,fps,sig,ctx):
+    def put(self,path,expected,kind,level,pixels,duration,fps,sig,ctx,*,content_hash=None):
         key=self._key(path,expected,kind,level)
         try:
-            content=anchor(path,expected,ctx);blob=pack(pixels,duration,fps,sig);cost=len(blob)+256
+            content=content_hash if content_hash is not None else anchor(path,expected,ctx)
+            if identity(path)!=expected:raise ValueError('Fișier schimbat')
+            blob=pack(pixels,duration,fps,sig);cost=len(blob)+256
             if cost>self.max_bytes or self.max_rows<1:return
             old=self.db.execute('SELECT cost FROM signatures WHERE key=?',(key,)).fetchone()
             if old:self._delete(key,old[0])

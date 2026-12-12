@@ -218,9 +218,7 @@ def analyze_index(index, kind, level, ctx, total, cache=None):
       CREATE TABLE transform_bands(variant TEXT,band INTEGER,value INTEGER,item INTEGER,
       PRIMARY KEY(variant,band,value,item)) WITHOUT ROWID;
       CREATE TABLE edges(a INTEGER,b INTEGER,strong INTEGER,evidence TEXT,PRIMARY KEY(a,b)) WITHOUT ROWID;
-      CREATE INDEX edges_by_b ON edges(b,strong,a);
-      CREATE TEMP TABLE candidates AS SELECT size FROM media GROUP BY size HAVING COUNT(*)>1;
-      CREATE INDEX temp.candidate_size ON candidates(size);''')
+      CREATE INDEX edges_by_b ON edges(b,strong,a);''')
     for done,(item,path,size,mtime,_,_) in enumerate(index.rows(kind),1):
         ctx.check()
         try:
@@ -228,11 +226,10 @@ def analyze_index(index, kind, level, ctx, total, cache=None):
             if before[2:]!=[size,mtime]:
                 raise ValueError('Fișier schimbat după inventar')
             status='empty' if size==0 else 'ok'
-            if size and db.execute('SELECT 1 FROM candidates WHERE size=?',(size,)).fetchone():
-                h=digest(path,ctx)
-                if identity(path)!=before:
-                    raise ValueError('Fișier schimbat la hash')
-                db.execute('UPDATE media SET digest=? WHERE id=?',(h,item))
+            h=digest(path,ctx)
+            if identity(path)!=before:
+                raise ValueError('Fișier schimbat la hash')
+            db.execute('UPDATE media SET digest=? WHERE id=?',(h,item))
             db.execute('INSERT INTO details(id,rep,family,ident,status) VALUES(?,?,?,?,?)',(item,item,item,json.dumps(before),status))
         except (OSError,ValueError) as e:
             db.execute('INSERT INTO details(id,rep,family,status,error) VALUES(?,?,?,?,?)',(item,item,item,'held',str(e)))
@@ -248,7 +245,7 @@ def analyze_index(index, kind, level, ctx, total, cache=None):
     db.execute('UPDATE details SET family=rep')
     db.commit()
     reps=db.execute("SELECT COUNT(*) FROM details WHERE id=rep AND status='ok'").fetchone()[0]
-    for done,(item,path,size,ident) in enumerate(db.execute("""SELECT m.id,m.path,m.size,d.ident FROM media m
+    for done,(item,path,size,ident,content_hash) in enumerate(db.execute("""SELECT m.id,m.path,m.size,d.ident,m.digest FROM media m
           JOIN details d ON m.id=d.id WHERE d.id=d.rep AND d.status='ok' ORDER BY m.id"""),1):
         ctx.check()
         if done%32==1 and shutil.disk_usage(index.path.parent).free < 256*1024*1024:
@@ -256,7 +253,7 @@ def analyze_index(index, kind, level, ctx, total, cache=None):
         try:
             expected=json.loads(ident)
             if identity(path)!=expected:raise ValueError('Fișier schimbat')
-            cached=cache.get(path,expected,kind,level,ctx) if cache else None
+            cached=cache.get(path,expected,kind,level,ctx,content_hash=content_hash) if cache else None
             if cached is not None:
                 pixels,duration,fps,sig=cached
             else:
@@ -266,8 +263,9 @@ def analyze_index(index, kind, level, ctx, total, cache=None):
                 fps=finite(meta['fps']) if kind=='video' else 0.
                 if not pixels or (kind=='video' and not duration):raise ValueError('Metadate vizuale insuficiente')
                 sig=rich_samples(path,kind,duration,level,ctx)
-                if identity(path)!=expected:raise ValueError('Fișier schimbat la analiză')
-                if cache:cache.put(path,expected,kind,level,pixels,duration,fps,sig,ctx)
+                if digest(path,ctx)!=content_hash or identity(path)!=expected:
+                    raise ValueError('Conținut schimbat la analiză')
+                if cache:cache.put(path,expected,kind,level,pixels,duration,fps,sig,ctx,content_hash=content_hash)
             if identity(path)!=expected:raise ValueError('Fișier schimbat la analiză')
             # Rate is a heuristic, not a perceptual quality measurement.
             rate=size/duration if duration else size
@@ -303,11 +301,12 @@ def plan_moves(index, plan, root, kind, ctx):
     number=existing_number(index,root,prefix,ctx)
     plan.executescript('''CREATE TABLE run(key TEXT PRIMARY KEY,value TEXT);
       CREATE TABLE moves(id INTEGER PRIMARY KEY,family INTEGER,src TEXT,dst TEXT,ident TEXT,
-        category TEXT,status TEXT,error TEXT DEFAULT '',operation INTEGER);
+        category TEXT,status TEXT,error TEXT DEFAULT '',operation INTEGER,content_hash TEXT);
       CREATE INDEX moves_family ON moves(family,id);
       CREATE TABLE candidates(source TEXT,candidate TEXT,strong INTEGER,evidence TEXT);
       CREATE TABLE scan_errors(path TEXT,error TEXT);''')
     plan.execute("INSERT INTO run VALUES('status','planning')")
+    plan.execute("INSERT INTO run VALUES('content_validation','sha256-v1')")
     plan.execute("INSERT INTO run VALUES('root',?)",(str(root),))
     plan.execute("INSERT INTO run VALUES('kind',?)",(kind,))
     for row in db.execute('SELECT path,error FROM errors'):plan.execute('INSERT INTO scan_errors VALUES(?,?)',row)
@@ -328,7 +327,7 @@ def plan_moves(index, plan, root, kind, ctx):
             if unequal is None:
                 b=db.execute('SELECT id FROM details WHERE family=? AND id!=? ORDER BY id LIMIT 1',(family,a)).fetchone()[0]
         suffix_index=2
-        for item,source,ext,ident,status,error,saturated in db.execute('''SELECT d.id,m.path,m.ext,d.ident,d.status,d.error,d.saturated
+        for item,source,ext,ident,status,error,saturated,content_hash in db.execute('''SELECT d.id,m.path,m.ext,d.ident,d.status,d.error,d.saturated,m.digest
              FROM details d JOIN media m USING(id) WHERE family=? ORDER BY d.id''',(family,)):
             ctx.check();src=Path(source);dst=None
             category='held'
@@ -355,8 +354,8 @@ def plan_moves(index, plan, root, kind, ctx):
                     else:
                         category='unique';dst=src.with_name(f'{prefix}{number}{ext}')
             state='planned' if dst is not None else ('unchanged' if status=='unchanged' else 'held')
-            plan.execute('INSERT INTO moves(id,family,src,dst,ident,category,status,error) VALUES(?,?,?,?,?,?,?,?)',
-                         (item,family,source,str(dst) if dst else None,ident,category,state,error))
+            plan.execute('INSERT INTO moves(id,family,src,dst,ident,category,status,error,content_hash) VALUES(?,?,?,?,?,?,?,?,?)',
+                         (item,family,source,str(dst) if dst else None,ident,category,state,error,content_hash))
     plan.execute("UPDATE run SET value='ready' WHERE key='status'")
     plan.commit()
 
@@ -391,6 +390,8 @@ def reconcile_plan(plan,journal,ctx,floor):
 
 def apply_plan(plan, state, ctx, *,resume=False):
     done=0
+    if plan.execute("SELECT value FROM run WHERE key='content_validation'").fetchone()!=('sha256-v1',):
+        raise ValueError('Plan vechi fără verificare SHA-256 integrală; repetă analiza și verifică jurnalul pentru mutări deja efectuate')
     with Journal(state/'journal.sqlite3') as journal:
         status=plan.execute("SELECT value FROM run WHERE key='status'").fetchone()
         if status==('ready',):
@@ -408,10 +409,15 @@ def apply_plan(plan, state, ctx, *,resume=False):
             ctx.check()
             # Check every family member before starting any move in that family.
             conflict=None
-            for src,dst,ident in plan.execute("SELECT src,dst,ident FROM moves WHERE family=? AND status='planned'",(family,)):
+            for src,dst,ident,status,content_hash in plan.execute("SELECT src,dst,ident,status,content_hash FROM moves WHERE family=? AND status IN ('planned','moved')",(family,)):
                 ctx.check()
                 try:
-                    if identity(src)!=json.loads(ident) or occupied(dst):raise ValueError('Sursă schimbată sau destinație ocupată')
+                    current=src if status=='planned' else dst
+                    before=identity(current)
+                    if status=='planned' and (before!=json.loads(ident) or occupied(dst)):
+                        raise ValueError('Sursă schimbată sau destinație ocupată')
+                    if not content_hash or digest(current,ctx)!=content_hash or identity(current)!=before:
+                        raise ValueError('Conținut diferit față de analiză; grup păstrat')
                 except (OSError,ValueError) as e:
                     conflict=str(e);break
             if conflict:

@@ -137,3 +137,6 @@ Milestone 29 native run 48981794420 passed 182 tests and frozen checks. Added on
 
 ### Windows checkpoint — milestone 31
 Milestone 30 native 48987995495 passed 187 tests and frozen checks. Added private local FFmpeg/ffprobe/ffplay bundle path, SHA-256 verified staging, manifest gate and isolated PATH frozen testing. CI does not upload the bundled variant. New tests pending. Corresponding source/licensing and old hardware verification remain required before distribution.
+
+### Windows checkpoint — milestone 32
+Milestone 31 hosted 48990578320 passed 192 tests and both frozen variants; bundled runtime not uploaded. Full-file SHA-256 binds visual cache v2 and duplicate plans to content; preflight rechecks whole family, rejects old unverified plans. More sequential I/O accepted for correctness; concurrent edits can still race. Three new tests pending. No final release or Android.
