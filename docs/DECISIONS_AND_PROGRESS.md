@@ -128,3 +128,6 @@ Milestone 26 hosted 48943071783 succeeded: 170 tests executed, frozen doctor, 99
 
 ### Windows checkpoint — milestone 28
 Added offline installed-runtime --acceptance smoke using generated media for all ten modules (thumbnail optional/manual), isolated temporary workspace and JSON timing/result report. Build gate executes frozen runtime before upload. Three source tests added; native validation pending. Windows first; hardware acceptance and final distribution remain open.
+
+### Windows checkpoint — milestone 29
+Owner clarified quality-first, no package size cap, up to ~90% resources where available and mandatory normal PC usability/Netflix. Documented rules, added CPU/memory-aware starting thread budget and scoped Windows background worker priority; existing output quality and single-job behavior unchanged. Milestone 28 native 177 tests and all ten module smoke checks passed. Five new tests await CI. Not a hard resource cap or mid-job adaptive scheduler. Bundled FFmpeg and physical acceptance pending.

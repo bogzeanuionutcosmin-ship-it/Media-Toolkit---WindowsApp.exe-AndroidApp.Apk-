@@ -37,3 +37,6 @@ P4: Video Repair, Video Enhance, fallback și benchmark.
 P5: paritate Windows/Android, regresii complete, măsurători pe dispozitive, semnare și pachete; release numai după aprobarea aplicabilă și verificări.
 
 Nu declara nicio etapă terminată doar pentru că există cod sau CI verde pe un mock.
+
+## Acceptare suplimentară — utilizare concomitentă PC (2026-12-12)
+Pe PC-ul proprietarului, testează scanare mare, hash, conversie, extragere cadre și Enhance în profilurile Economic/Echilibrat/Maxim cu redare Netflix sau video browser simultan. Observă fluiditatea, input UI, presiunea RAM/paginarea, încărcarea CPU/GPU, disc și timpii de anulare; consemnează rezultatele și revizuiește bugetele. Nu sacrifica precizia sau calitatea configurată. Aproximativ 90% consum disponibil este acceptabil, nu o garanție de utilizare ori o limită OS verificată. Durata mare este acceptabilă dacă sistemul rămâne utilizabil. Verifică și pachetul cu FFmpeg pe Windows curat, fără FFmpeg în PATH, înainte de release.

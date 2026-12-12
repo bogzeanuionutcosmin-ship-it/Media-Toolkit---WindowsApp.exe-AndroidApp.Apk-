@@ -5,6 +5,8 @@ from queue import Queue, Full, Empty
 from threading import Event, Lock, Thread
 from time import monotonic
 from typing import Callable
+import os
+from .resources import available_memory, thread_budget, background_worker
 
 
 class Cancelled(Exception):
@@ -24,6 +26,10 @@ PROFILES = {
     'Echilibrat': Profile('Echilibrat', 2, 256, 5),
     'Maxim': Profile('Maxim', 4, 512, 8),
 }
+
+
+def runtime_profile(profile):
+    return replace(profile, threads=thread_budget(profile.name, os.cpu_count(), available_memory()))
 
 
 @dataclass(frozen=True)
@@ -119,7 +125,9 @@ class Worker:
                     self._status = replace(self._status, done=done, total=total,
                                            message=message, elapsed=monotonic()-start)
             try:
-                result = action(Context(cancel, publish, profile))
+                effective = runtime_profile(profile)
+                with background_worker():
+                    result = action(Context(cancel, publish, effective))
                 state, message = 'completed', result or 'Finalizat.'
             except Cancelled as e:
                 state, message = 'cancelled', str(e)

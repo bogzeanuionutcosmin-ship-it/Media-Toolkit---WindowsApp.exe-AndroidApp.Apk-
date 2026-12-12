@@ -45,3 +45,9 @@ Propunere de contract:
 
 ## 5. Release și continuitate
 Pe fiecare etapă: cerințe → decizie → implementare autorizată → teste → remediere → commit → documentare. Versiunile stabile și datele utilizatorului trebuie protejate. Verifică release artifacts, integritate, licențe, semnare, instalare/upgrade și dezinstalare înainte de distribuție. Cheia Android release trebuie păstrată pentru actualizări; nu publica secrete în repo. Detaliile pipeline, update și distribuție sunt încă deschise.
+
+## 6. Prioritate actualizată de proprietar — 2026-12-12
+- Eficiența, precizia și calitatea rezultatelor au prioritate față de minimizarea dimensiunii pachetului. Nu există un plafon artificial de dimensiune (chiar și 5 GB este acceptabil dacă dependențele aduc beneficii reale).
+- Este acceptabilă utilizarea resurselor PC-ului până la aproximativ 90% când sunt disponibile; acesta este un obiectiv flexibil, nu un prag garantat de CPU. Nu se compromite utilizarea normală a calculatorului: procesarea poate dura inclusiv 10 ore dacă utilizatorul poate viziona Netflix concomitent fără blocaje. Nu presupune că Netflix poate fi identificat sau măsurat automat; se verifică prin test real.
+- Folosește priorități de fundal, control CPU/RAM/I/O, adaptare la presiunea resurselor, fallback CPU și accelerare hardware/AI locală atunci când beneficiază calitatea și este validată. Nu scădea automat nivelul Rapid/Medie/Strict sau calitatea exportului pentru a economisi resurse. Menține o singură conversie/lucru media intensiv simultan. Pachetul Windows trebuie să includă dependențele media compatibile, cu licențe și proveniență verificate; fără instalare separată pentru utilizator la versiunea finală.
+- Implementarea și criteriile de verificare sunt distincte de obiectiv: testele CI nu demonstrează fluiditate Netflix ori performanță pe hardware-ul țintă.

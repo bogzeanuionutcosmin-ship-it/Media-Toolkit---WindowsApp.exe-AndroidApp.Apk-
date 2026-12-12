@@ -165,3 +165,6 @@ Păstrează originalul, exportă rezultatul separat; informația lipsă nu poate
 - Criterii de acceptare măsurabile și fixture-uri; validarea pe hardware real este obligatorie înainte de release.
 
 Referințe: [reguli de dezvoltare](DEVELOPMENT_RULES.md), [plan de validare](VALIDATION_PLAN.md), [jurnal de decizii](DECISIONS_AND_PROGRESS.md).
+
+## 12. Clarificare obligatorie a priorităților — 2026-12-12
+Proprietarul acceptă pachete mari (inclusiv 5 GB) și folosirea resurselor până la aproximativ 90%, dacă aplicația nu blochează PC-ul. Calitatea și eficiența au prioritate; este acceptabilă o procesare de 10 ore cu redare Netflix concomitentă. Profilul Echilibrat rămâne implicit, o singură operațiune intensivă simultan, fără degradare automată a preciziei sau calității din cauza încărcării. Distribuția finală Windows va include motorul multimedia și dependențele necesare, după verificarea compatibilității și licențelor. Vezi secțiunea 6 din regulile de dezvoltare. Android rămâne ulterior.

@@ -21,7 +21,7 @@ def main(args=None):
         child_probe(args[1],args[2]);return 0
     if len(args) in (2,3) and args[0] in ('--doctor','--acceptance'):
         from threading import Event
-        from .jobs import Context,PROFILES
+        from .jobs import Context,PROFILES,runtime_profile
         from .diagnostics import run_diagnostics
         profile=args[2] if len(args)==3 else 'Economic'
         if profile not in PROFILES:return 2
@@ -30,7 +30,7 @@ def main(args=None):
                 from .acceptance import run_acceptance
                 action=run_acceptance
             else:action=run_diagnostics
-            report=action(args[1],Context(Event(),lambda *_:None,PROFILES[profile]))
+            report=action(args[1],Context(Event(),lambda *_:None,runtime_profile(PROFILES[profile])))
             return 0 if report['ready'] else 2
         except Exception as e:
             if sys.stderr is not None:print(str(e),file=sys.stderr)
