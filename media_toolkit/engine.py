@@ -65,6 +65,11 @@ def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024, guard=None
                 if os.fstat(output.fileno()).st_size > output_limit or os.fstat(errors.fileno()).st_size > output_limit:
                     raise MediaError(f'{tool}: limita diagnosticelor depășită')
                 time.sleep(.07)
+            # A short process may exit before the polling loop observes it.
+            # Recheck cancellation and both spool sizes on completion, too.
+            ctx.check()
+            if os.fstat(output.fileno()).st_size > output_limit or os.fstat(errors.fileno()).st_size > output_limit:
+                raise MediaError(f'{tool}: limita diagnosticelor depășită')
             if p.returncode:
                 errors.seek(0,2); length=errors.tell(); errors.seek(max(0,length-4096))
                 raise MediaError(errors.read(4096).decode('utf-8','replace').strip() or f'{tool}: cod {p.returncode}')
