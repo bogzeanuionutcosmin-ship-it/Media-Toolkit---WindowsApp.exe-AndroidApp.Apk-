@@ -131,3 +131,6 @@ Added offline installed-runtime --acceptance smoke using generated media for all
 
 ### Windows checkpoint — milestone 29
 Owner clarified quality-first, no package size cap, up to ~90% resources where available and mandatory normal PC usability/Netflix. Documented rules, added CPU/memory-aware starting thread budget and scoped Windows background worker priority; existing output quality and single-job behavior unchanged. Milestone 28 native 177 tests and all ten module smoke checks passed. Five new tests await CI. Not a hard resource cap or mid-job adaptive scheduler. Bundled FFmpeg and physical acceptance pending.
+
+### Windows checkpoint — milestone 30
+Milestone 29 native run 48981794420 passed 182 tests and frozen checks. Added ongoing 3-second Windows CPU/RAM sampling with hysteresis for subsequent subprocess thread requests; preserves quality and avoids interrupting an active encoder. Five focused tests pending native CI. Thresholds provisional; no live encoder reconfiguration/hard cap, bundled FFmpeg and target PC acceptance pending.

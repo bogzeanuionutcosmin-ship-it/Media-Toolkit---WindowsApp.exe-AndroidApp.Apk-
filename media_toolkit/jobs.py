@@ -6,7 +6,7 @@ from threading import Event, Lock, Thread
 from time import monotonic
 from typing import Callable
 import os
-from .resources import available_memory, thread_budget, background_worker
+from .resources import available_memory, thread_budget, background_worker, cpu_times, cpu_load, AdaptiveBudget
 
 
 class Cancelled(Exception):
@@ -44,15 +44,38 @@ class Status:
 
 
 class Context:
-    def __init__(self, cancel: Event, publish: Callable, profile: Profile):
+    def __init__(self, cancel: Event, publish: Callable, profile: Profile, *, adaptive=False):
         self.cancel = cancel
         self._publish = publish
         self.profile = profile
         self._last = 0.0
+        self._budget = None
+        self._sampled = 0.0
+        self._cpu = None
+        if adaptive and os.name == 'nt':
+            maximum = thread_budget(profile.name, os.cpu_count())
+            self._budget = AdaptiveBudget(maximum, profile.threads)
+            self._cpu = cpu_times()
+            self._sampled = monotonic()
+
+    def _refresh_resources(self):
+        if self._budget is None:
+            return
+        now = monotonic()
+        if now - self._sampled < 3:
+            return
+        self._sampled = now
+        current = cpu_times()
+        load = cpu_load(self._cpu, current)
+        self._cpu = current
+        threads = self._budget.update(load, available_memory())
+        if threads != self.profile.threads:
+            self.profile = replace(self.profile, threads=threads)
 
     def check(self):
         if self.cancel.is_set():
             raise Cancelled('Operațiune anulată; modificările confirmate rămân în jurnal.')
+        self._refresh_resources()
 
     def progress(self, done: int, total: int | None = None, message: str = '', force=False):
         self.check()
@@ -127,7 +150,7 @@ class Worker:
             try:
                 effective = runtime_profile(profile)
                 with background_worker():
-                    result = action(Context(cancel, publish, effective))
+                    result = action(Context(cancel, publish, effective, adaptive=True))
                 state, message = 'completed', result or 'Finalizat.'
             except Cancelled as e:
                 state, message = 'cancelled', str(e)

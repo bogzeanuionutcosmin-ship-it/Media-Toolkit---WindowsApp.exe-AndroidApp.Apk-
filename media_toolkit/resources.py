@@ -81,3 +81,73 @@ def background_worker():
                 kernel.SetThreadPriority(handle, 0x00020000)
             except (OSError, AttributeError):
                 pass
+
+
+def cpu_times():
+    """Aggregate Windows idle/total scheduling ticks, or None if unavailable."""
+    if os.name != 'nt':
+        return None
+    try:
+        from ctypes import wintypes
+        idle, kernel, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+        get = ctypes.windll.kernel32.GetSystemTimes
+        get.argtypes = [ctypes.POINTER(wintypes.FILETIME)] * 3
+        get.restype = wintypes.BOOL
+        if not get(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        def value(t):
+            return (int(t.dwHighDateTime) << 32) | int(t.dwLowDateTime)
+        # Kernel ticks include idle time.
+        return value(idle), value(kernel) + value(user)
+    except (OSError, AttributeError):
+        return None
+
+
+def cpu_load(previous, current):
+    if previous is None or current is None:
+        return None
+    idle = current[0] - previous[0]
+    total = current[1] - previous[1]
+    if total <= 0 or idle < 0 or idle > total:
+        return None
+    return 1 - idle / total
+
+
+class AdaptiveBudget:
+    """Adjust future thread requests without interrupting an active encoder.
+
+    Sampling is cheap and rate-limited by the caller. Total system CPU usage
+    includes our own work. Conservative hysteresis prevents rapid oscillation.
+    """
+    def __init__(self, maximum, initial):
+        self.maximum = max(1, maximum)
+        self.threads = max(1, min(self.maximum, initial))
+        self.high = self.low = 0
+
+    def update(self, load, memory):
+        ceiling = self.maximum
+        if memory is not None:
+            if memory < 1024 * MIB:
+                ceiling = 1
+            elif memory < 2048 * MIB:
+                ceiling = min(2, ceiling)
+        if self.threads > ceiling:
+            self.threads = ceiling
+            self.high = self.low = 0
+            return self.threads
+        if load is not None and load >= .92:
+            self.high += 1
+            self.low = 0
+            if self.high >= 2:
+                self.threads = max(1, self.threads - 1)
+                self.high = 0
+        elif (load is not None and load <= .70 and
+              memory is not None and memory >= 3072 * MIB):
+            self.low += 1
+            self.high = 0
+            if self.low >= 3:
+                self.threads = min(ceiling, self.threads + 1)
+                self.low = 0
+        else:
+            self.high = self.low = 0
+        return self.threads

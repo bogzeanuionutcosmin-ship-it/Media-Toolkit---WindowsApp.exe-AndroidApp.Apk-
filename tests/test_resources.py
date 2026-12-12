@@ -37,3 +37,53 @@ class ResourcePolicy(unittest.TestCase):
         with patch('media_toolkit.resources.os.name','posix'):
             with background_worker() as enabled:
                 self.assertFalse(enabled)
+
+
+
+class AdaptiveResources(unittest.TestCase):
+    def test_cpu_delta_and_bad_samples(self):
+        from media_toolkit.resources import cpu_load
+        self.assertAlmostEqual(cpu_load((10,100),(15,200)),.95)
+        for previous,current in ((None,(1,1)),((1,1),(1,1)),((2,2),(1,3)),((0,0),(4,3))):
+            self.assertIsNone(cpu_load(previous,current))
+
+    def test_sustained_pressure_and_slow_recovery(self):
+        from media_toolkit.resources import AdaptiveBudget
+        budget=AdaptiveBudget(7,7)
+        self.assertEqual(budget.update(.95,4096*MIB),7)
+        self.assertEqual(budget.update(.95,4096*MIB),6)
+        self.assertEqual(budget.update(.95,4096*MIB),6)
+        self.assertEqual(budget.update(.50,4096*MIB),6)
+        self.assertEqual(budget.update(.50,4096*MIB),6)
+        self.assertEqual(budget.update(.50,4096*MIB),7)
+        self.assertEqual(budget.update(.50,4096*MIB),7)
+
+    def test_memory_pressure_immediate_and_no_unverified_recovery(self):
+        from media_toolkit.resources import AdaptiveBudget
+        budget=AdaptiveBudget(6,6)
+        self.assertEqual(budget.update(None,1536*MIB),2)
+        self.assertEqual(budget.update(None,512*MIB),1)
+        for i in range(10):
+            self.assertEqual(budget.update(None,4096*MIB),1)
+            self.assertEqual(budget.update(.1,None),1)
+        for i in range(3):budget.update(.1,4096*MIB)
+        self.assertEqual(budget.threads,2)
+
+    def test_context_samples_without_changing_analysis_depth(self):
+        from media_toolkit.jobs import Context, Cancelled
+        from threading import Event
+        with patch('media_toolkit.jobs.os.name','nt'),patch('media_toolkit.jobs.os.cpu_count',return_value=8),patch('media_toolkit.jobs.cpu_times',side_effect=[(0,0),(1,100),(2,200)]),patch('media_toolkit.jobs.available_memory',return_value=4096*MIB),patch('media_toolkit.jobs.monotonic',side_effect=[0,1,3,6]):
+            original=runtime_profile(PROFILES['Maxim'])
+            ctx=Context(Event(),lambda *_:None,original,adaptive=True)
+            ctx.check();self.assertEqual(ctx.profile.threads,7)
+            ctx.check();self.assertEqual(ctx.profile.threads,7)
+            ctx.check();self.assertEqual(ctx.profile.threads,6)
+            self.assertEqual(ctx.profile.samples,original.samples)
+            self.assertEqual(ctx.profile.scan_batch,original.scan_batch)
+            ctx.cancel.set()
+            with self.assertRaises(Cancelled):ctx.check()
+
+    def test_economic_budget_never_increases(self):
+        from media_toolkit.resources import AdaptiveBudget
+        budget=AdaptiveBudget(1,1)
+        for i in range(12):self.assertEqual(budget.update(.1,4096*MIB),1)

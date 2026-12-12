@@ -30,7 +30,7 @@ def main(args=None):
                 from .acceptance import run_acceptance
                 action=run_acceptance
             else:action=run_diagnostics
-            report=action(args[1],Context(Event(),lambda *_:None,runtime_profile(PROFILES[profile])))
+            report=action(args[1],Context(Event(),lambda *_:None,runtime_profile(PROFILES[profile]),adaptive=True))
             return 0 if report['ready'] else 2
         except Exception as e:
             if sys.stderr is not None:print(str(e),file=sys.stderr)
