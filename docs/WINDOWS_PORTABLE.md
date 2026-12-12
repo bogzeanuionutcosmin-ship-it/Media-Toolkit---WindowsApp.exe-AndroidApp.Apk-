@@ -44,3 +44,7 @@ Documentație primară:
 - PyInstaller onedir: https://pyinstaller.org/en/latest/operating-mode.html
 
 Nu se promite suport pentru o versiune Windows sau CPU neconfirmată doar pe baza documentației Python. Nu se lansează un EXE final sau un APK înainte de acceptarea aplicabilă.
+
+## Verificare automată a integrității
+
+Dintr-o copie de încredere a codului sursă, cu Python 3.12: `python -m media_toolkit --verify-package "C:\cale\MediaToolkit"`. Cod 0 înseamnă că dimensiunile și SHA-256 ale tuturor fișierelor enumerate corespund manifestului; cod 2 indică o problemă. Constructorul execută verificarea automat înainte de încărcarea artefactului. Comanda nu execută fișierele verificate și nu modifică pachetul. Manifestul este nesemnat, deci nu dovedește autenticitatea și nu verifică fișiere suplimentare, inclusiv FFmpeg instalat separat. Folosește o copie de încredere a verifierului, nu un EXE suspect.

@@ -7,6 +7,15 @@ def main(args=None):
     if not args:
         from .ui import main as gui
         gui();return 0
+    if len(args)==2 and args[0]=='--verify-package':
+        from .package_verify import verify_package
+        try:
+            count=verify_package(args[1])
+            if sys.stdout is not None:print(f'Package integrity PASS: {count} declared files')
+            return 0
+        except Exception as e:
+            if sys.stderr is not None:print(str(e),file=sys.stderr)
+            return 2
     if len(args)==3 and args[0]=='--thumbnail-probe':
         from .thumbnail import child_probe
         child_probe(args[1],args[2]);return 0

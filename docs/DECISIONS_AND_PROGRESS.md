@@ -116,3 +116,6 @@ Milestone 23 hosted 48022471143: 156/156, frozen EXE doctor and artifact success
 
 ### Milestone 24 follow-up
 Hosted run 48251134016: 159/160 passed; visual-cache eviction failed. Replaced wall-clock timestamps with logical access sequence, preserving schema and budgets. Added legacy-tie/restart regression. Native revalidation pending.
+
+### Windows checkpoint — milestone 25
+Milestone 24 correction hosted 48940385388 passed 161/161 and frozen dev build. Added bounded portable package integrity verifier and build gate, with five isolated local tests passing. Native regression pending. Manifest unsigned; extra files not checked. Windows only; final release and target PC acceptance pending.

@@ -199,3 +199,9 @@ Milestone 17 native follow-up: run 48007712402 failed five Enhance calls before 
 ## Windows milestone 24 follow-up — deterministic cache eviction
 
 - Hosted run 48251134016 ran 160 tests; 159 passed (including all four Analyzer report tests), one failed: visual-cache LRU eviction. The timestamp-based ordering can tie on Windows, so eviction may select the wrong row. Replaced wall-clock writes with strictly increasing logical access order under the existing exclusive cache lease, seeded from MAX(accessed) on open. Existing cache schema and cached signatures remain compatible; old equal timestamps are resolved by the existing deterministic key tie-break until refreshed. New regression exercises legacy ties, read refresh, restart and eviction. No change to matching thresholds, source mutation or cache budgets. Native revalidation required; no release/APK.
+
+## Windows milestone 25 — portable package integrity verification
+
+- Milestone 24 correction hosted run 48940385388 passed 161/161, frozen doctor and development artifact 16602033754.
+- Added source CLI --verify-package and read-only bounded SHA-256 manifest validation, checking declared file size/digest, duplicate/invalid relative paths, redirected files and required executable entry. Reads 1 MiB chunks; manifest limited to 4 MiB and 20,000 entries. The build invokes the trusted source verifier before uploading the development bundle. Extra files and authenticity are not verified; unsigned manifest, not a signature. No automatic third-party downloads or redistribution.
+- Five focused tests passed in isolated local Linux fixture (valid, same-size modification/missing, unsafe path/duplicate, symlink, executable required). Full repository and native CI pending. Actual hardware, licenses and final release remain open. No Android.

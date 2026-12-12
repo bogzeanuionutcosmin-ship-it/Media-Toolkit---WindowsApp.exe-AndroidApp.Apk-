@@ -62,5 +62,7 @@ try {
         files = $files
     }
     $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $bundle 'manifest.sha256.json') -Encoding UTF8
+    & $Python -m media_toolkit --verify-package $bundle
+    if ($LASTEXITCODE -ne 0) { throw 'Package manifest verification failed.' }
     Write-Host ('Development bundle (not release): ' + $bundle)
 } finally { Pop-Location }
