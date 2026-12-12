@@ -12,7 +12,6 @@ import math
 import os
 from pathlib import Path
 import sqlite3
-from time import time_ns
 import zlib
 
 from .files import identity,_journal_lock
@@ -81,10 +80,17 @@ class VisualCache:
                 key TEXT PRIMARY KEY, anchor TEXT NOT NULL,payload BLOB NOT NULL,cost INTEGER NOT NULL,accessed INTEGER NOT NULL);
                 CREATE INDEX IF NOT EXISTS visual_cache_lru ON signatures(accessed,key);''')
             self.count,self.used=self.db.execute('SELECT COUNT(*),COALESCE(SUM(cost),0) FROM signatures').fetchone()
+            # Single writer lease makes an increasing logical access order safe.
+            # Reuse the existing INTEGER column, including old timestamp values.
+            self.access_order=self.db.execute('SELECT COALESCE(MAX(accessed),0) FROM signatures').fetchone()[0]
             self._evict();self.db.commit()
         except BaseException:
             if self.db is not None:self.db.close()
             self.lease.close();raise
+
+    def _next_access(self):
+        self.access_order+=1
+        return self.access_order
 
     def _key(self,path,expected,kind,level):
         data=json.dumps([VERSION,os.path.normcase(os.path.abspath(path)),expected,kind,level,self.tool_identity],separators=(',',':'))
@@ -119,7 +125,7 @@ class VisualCache:
                 except Exception:
                     self._delete(key,row[2]);self.db.commit()
                 else:
-                    self.db.execute('UPDATE signatures SET accessed=? WHERE key=?',(time_ns(),key));self.db.commit()
+                    self.db.execute('UPDATE signatures SET accessed=? WHERE key=?',(self._next_access(),key));self.db.commit()
                     self.hits+=1;return value
         except Cancelled:raise
         except (OSError,sqlite3.Error,ValueError,TypeError,zlib.error):self._rollback()
@@ -132,7 +138,7 @@ class VisualCache:
             if cost>self.max_bytes or self.max_rows<1:return
             old=self.db.execute('SELECT cost FROM signatures WHERE key=?',(key,)).fetchone()
             if old:self._delete(key,old[0])
-            self.db.execute('INSERT INTO signatures VALUES(?,?,?,?,?)',(key,content,blob,cost,time_ns()))
+            self.db.execute('INSERT INTO signatures VALUES(?,?,?,?,?)',(key,content,blob,cost,self._next_access()))
             self.count+=1;self.used+=cost;self._evict();self.db.commit()
         except Cancelled:raise
         except (OSError,sqlite3.Error,ValueError,TypeError,zlib.error):self._rollback()

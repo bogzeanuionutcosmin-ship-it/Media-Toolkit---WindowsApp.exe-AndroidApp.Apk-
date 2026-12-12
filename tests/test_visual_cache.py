@@ -53,6 +53,31 @@ class CacheSafety(unittest.TestCase):
             self.assertLessEqual(cache.used,cache.max_bytes)
         finally:cache.close()
         with self.assertRaises(ValueError):unpack(zlib.compress(b'x'*(MAX_RAW+1)))
+    def test_lru_read_refresh_and_reopen_legacy_ties(self):
+        files=[self.root/f'order{i}.jpg' for i in range(4)]
+        for p in files:p.write_bytes(b'photo')
+        cache=VisualCache(self.root,[self.tool],max_rows=3)
+        try:
+            for p in files[:3]:
+                cache.put(p,identity(p),'photo','Rapid',100,0.,0.,self.sig,context())
+            # Simulate the equal wall-clock timestamps of a legacy cache.
+            cache.db.execute('UPDATE signatures SET accessed=1800000000000000000')
+            cache.db.commit()
+        finally:cache.close()
+        cache=VisualCache(self.root,[self.tool],max_rows=3)
+        try:
+            for p in files[:3]:
+                self.assertIsNotNone(cache.get(p,identity(p),'photo','Rapid',context()))
+            self.assertEqual(cache.db.execute('SELECT COUNT(DISTINCT accessed) FROM signatures').fetchone()[0],3)
+        finally:cache.close()
+        cache=VisualCache(self.root,[self.tool],max_rows=3)
+        try:
+            cache.put(files[3],identity(files[3]),'photo','Rapid',100,0.,0.,self.sig,context())
+            self.assertIsNone(cache.get(files[0],identity(files[0]),'photo','Rapid',context()))
+            for p in files[1:]:
+                self.assertIsNotNone(cache.get(p,identity(p),'photo','Rapid',context()))
+        finally:cache.close()
+
     def test_tool_identity_and_optional_lease(self):
         expected=identity(self.file)
         cache=VisualCache(self.root,[self.tool])

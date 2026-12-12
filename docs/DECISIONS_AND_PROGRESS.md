@@ -113,3 +113,6 @@ Milestone 22 hosted 48021669018 passed 152/152 and the frozen EXE doctor (actual
 
 ### Windows checkpoint — milestone 24
 Milestone 23 hosted 48022471143: 156/156, frozen EXE doctor and artifact successful. File Analyzer now emits bounded streamed CSV audit with collision-safe destinations, Undo IDs, error and completion markers; rejects invalid duration/FPS metadata. Four focused tests added, not yet executed in this session. Native CI pending. Windows first; no final release/APK.
+
+### Milestone 24 follow-up
+Hosted run 48251134016: 159/160 passed; visual-cache eviction failed. Replaced wall-clock timestamps with logical access sequence, preserving schema and budgets. Added legacy-tie/restart regression. Native revalidation pending.
