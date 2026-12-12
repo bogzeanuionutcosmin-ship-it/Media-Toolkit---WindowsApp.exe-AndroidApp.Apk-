@@ -44,6 +44,18 @@ try {
     } finally {
         if (Test-Path -LiteralPath $report -PathType Leaf) { Remove-Item -LiteralPath $report }
     }
+    # Exercise core operations through the installed runtime, not only the doctor.
+    $acceptance = Join-Path ([System.IO.Path]::GetTempPath()) ('media-toolkit-acceptance-' + [Guid]::NewGuid().ToString('N') + '.json')
+    try {
+        $p = Start-Process -FilePath $exe -ArgumentList @('--acceptance', ('"' + $acceptance + '"'), 'Economic') -PassThru -Wait
+        if (-not (Test-Path -LiteralPath $acceptance -PathType Leaf)) { throw 'Frozen acceptance report missing.' }
+        $r = Get-Content -LiteralPath $acceptance -Raw | ConvertFrom-Json
+        $r.checks | ConvertTo-Json -Depth 4 | Write-Host
+        if ($p.ExitCode -ne 0 -or -not $r.ready -or -not $r.frozen -or $r.checks.Count -ne 11) { throw 'Frozen acceptance smoke failed.' }
+        Write-Host 'Frozen media acceptance smoke PASS (thumbnail may require manual verification).'
+    } finally {
+        if (Test-Path -LiteralPath $acceptance -PathType Leaf) { Remove-Item -LiteralPath $acceptance }
+    }
     $files = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName | ForEach-Object {
         [ordered]@{
             path = $_.FullName.Substring($bundle.Length + 1).Replace('\','/')

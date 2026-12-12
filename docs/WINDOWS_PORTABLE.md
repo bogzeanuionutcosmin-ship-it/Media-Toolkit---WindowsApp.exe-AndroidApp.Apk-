@@ -48,3 +48,16 @@ Nu se promite suport pentru o versiune Windows sau CPU neconfirmată doar pe baz
 ## Verificare automată a integrității
 
 Dintr-o copie de încredere a codului sursă, cu Python 3.12: `python -m media_toolkit --verify-package "C:\cale\MediaToolkit"`. Cod 0 înseamnă că dimensiunile și SHA-256 ale tuturor fișierelor enumerate corespund manifestului; cod 2 indică o problemă. Constructorul execută verificarea automat înainte de încărcarea artefactului. Comanda nu execută fișierele verificate și nu modifică pachetul. Manifestul este nesemnat, deci nu dovedește autenticitatea și nu verifică fișiere suplimentare, inclusiv FFmpeg instalat separat. Folosește o copie de încredere a verifierului, nu un EXE suspect.
+
+## Autotest media local, fără fișiere personale
+
+Din PowerShell, după configurarea FFmpeg, rulează:
+
+```powershell
+$report = Join-Path $PWD ('autotest-' + [Guid]::NewGuid().ToString('N') + '.json')
+$p = Start-Process -FilePath (Join-Path $PWD 'MediaToolkit.exe') -ArgumentList @('--acceptance', ('"' + $report + '"'), 'Economic') -Wait -PassThru
+Get-Content -LiteralPath $report -Raw
+$p.ExitCode
+```
+
+Autotestul creează un clip și o imagine sintetice într-un director temporar, exercită cele zece module (miniatura poate necesita verificare manuală) și salvează rezultatele/timpii în JSON. Nu scanează colecția personală și nu transmite date. Codul 0 indică trecerea verificărilor de bază obligatorii; codul 2 indică o problemă. Nu este test de performanță pe volume mari, validare a tuturor funcțiilor, test de interfață sau acceptare finală. Constructorul Windows execută și această verificare pentru pachetul de dezvoltare înainte de upload.

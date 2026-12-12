@@ -125,3 +125,6 @@ Added final cancellation and diagnostic spool-limit checks to the common FFmpeg 
 
 ### Windows checkpoint — milestone 27
 Milestone 26 hosted 48943071783 succeeded: 170 tests executed, frozen doctor, 995 package files verified. Improved cancellation during mixed-directory scans and converter inventory pause, root-access error reporting; four new tests await native validation. Windows first; no release/APK.
+
+### Windows checkpoint — milestone 28
+Added offline installed-runtime --acceptance smoke using generated media for all ten modules (thumbnail optional/manual), isolated temporary workspace and JSON timing/result report. Build gate executes frozen runtime before upload. Three source tests added; native validation pending. Windows first; hardware acceptance and final distribution remain open.
