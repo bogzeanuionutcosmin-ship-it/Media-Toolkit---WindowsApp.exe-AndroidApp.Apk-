@@ -19,7 +19,8 @@ from .operations import frames
 from .video_enhance import EnhanceOptions,enhance_video
 from .thumbnail import fix_thumbnails
 from .video_repair import repair
-from .video_cut import make_index, preview_frame, cut_indexed, auto_trim, frame_ranges
+from .video_cut import auto_trim
+from .cut_session import CutSession
 from .intro import scan_intros, apply_intro_plan
 from .converter import FORMATS, QUALITY, Options
 from .conversion_queue import ConversionQueue
@@ -39,7 +40,7 @@ def state_dir():
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Media Toolkit — Windows development'); self.geometry('850x580'); self.minsize(680,480)
-        self.worker=Worker(); self.conversion_jobs={};self.conversion_lock=Lock(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_exact=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
+        self.worker=Worker(); self.conversion_jobs={};self.conversion_lock=Lock(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_exact=None; self.cut_session=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
         self.profile=tk.StringVar(value='Echilibrat'); self.working=tk.StringVar(value='Pregătit'); self.detail=tk.StringVar()
         self.style=ttk.Style(self)
         if 'clam' in self.style.theme_names(): self.style.theme_use('clam')
@@ -62,6 +63,7 @@ class App(tk.Tk):
         if self.play_stop is not None:self.play_stop.set();self.play_stop=None
         if self.prefetch_stop is not None:self.prefetch_stop.set();self.prefetch_stop=None
         if self.sort_exact is not None:self.sort_exact.retire();self.sort_exact=None
+        if self.cut_session is not None:self.cut_session.retire();self.cut_session=None
         self.sort_token+=1
         self.sort_undo=None
         for key in self.sort_keys:self.unbind(key)
@@ -461,60 +463,67 @@ class App(tk.Tk):
         panel.bind('<Configure>',lambda e:panel.itemconfigure(window,width=e.width))
         img=ttk.Label(left,text='Încarcă indexul de cadre pentru previzualizare');img.pack(fill='both',expand=True)
         caption=tk.StringVar(value='Cadre indexate pe disc');ttk.Label(left,textvariable=caption,wraplength=390).pack()
-        current={'index':None,'frame':0,'busy':False,'image':None}
+        current={'session':None,'count':0,'frame':0,'busy':False,'image':None,'generation':0}
         replies=Queue(maxsize=1)
         position=tk.StringVar(value='0');start=tk.StringVar(value='0');end=tk.StringVar(value='1')
         mode=tk.StringVar(value='Păstrează intervalul')
         head=tk.StringVar(value='0');tail=tk.StringVar(value='0')
         def enqueue(title,work):
             if current['busy']:return False
-            current['busy']=True
+            current['busy']=True;generation=current['generation']
             def action(ctx):
                 try:
-                    value=work(ctx);latest(replies,('ok',value))
-                    return 'Previzualizare / tăiere finalizată.'
+                    value=work(ctx)
+                    if token==self.sort_token:latest(replies,(generation,'ok',value))
+                    return value if isinstance(value,str) else 'Previzualizare / tăiere finalizată.'
                 except Exception as e:
-                    latest(replies,('error',str(e)));raise
+                    if token==self.sort_token:latest(replies,(generation,'error',str(e)))
+                    raise
             if not self.submit(title,action):current['busy']=False;return False
             return True
-        def display(index,n,data):
-            current.update(index=index,frame=n)
+        def display(value):
+            n=value['frame'];count=value['count']
+            current.update(count=count,frame=n)
             position.set(str(n))
-            photo=tk.PhotoImage(data=data,format='PPM',master=self)
-            current['image']=photo;img.configure(image=photo,text='')
-            caption.set(f'Cadru {n} / {index.count-1} · {index.seconds(n):.3f}s · durată {index.duration:.3f}s')
+            try:
+                photo=tk.PhotoImage(data=value['image'],format='PPM',master=self)
+                current['image']=photo;img.configure(image=photo,text='')
+            except tk.TclError:
+                current['image']=None;img.configure(image='',text='Previzualizare indisponibilă')
+            caption.set(f"Cadru {n} / {count-1} · {value['seconds']:.3f}s · durată {value['duration']:.3f}s")
         def receive():
             if token!=self.sort_token:return
             try:
-                status,value=replies.get_nowait();current['busy']=False
-                if status=='error':caption.set(value)
-                elif isinstance(value,tuple):
-                    index,n,data,loaded=value
-                    if str(index.source)==str(Path(source.get().strip()).absolute()):
-                        display(index,n,data)
-                        if loaded:start.set('0');end.set(str(index.count))
-                else:caption.set(value)
+                generation,status,value=replies.get_nowait();current['busy']=False
+                if generation==current['generation']:
+                    if status=='error':caption.set(value)
+                    elif isinstance(value,dict):
+                        display(value)
+                        if value.get('loaded'):start.set('0');end.set(str(value['count']))
+                    else:caption.set(value)
             except Empty:pass
             self.after(80,receive)
         def load():
             name=source.get().strip()
-            if not name:return
+            if not name or current['busy']:return
+            invalidate()
+            session=CutSession(name,self.state_dir)
+            current['session']=session;self.cut_session=session
             def work(ctx):
-                index=make_index(Path(name),ctx,self.state_dir)
-                try:return index,0,preview_frame(index,0,ctx),True
-                except BaseException:index.close();raise
-            enqueue('Indexare Video Cut',work)
+                value=session.load(ctx);value['loaded']=True;return value
+            if not enqueue('Indexare Video Cut',work):invalidate()
         def selected():
-            index=current['index']
-            if index is None or str(index.source)!=str(Path(source.get().strip()).absolute()):
+            session=current['session']
+            if session is None or not current['count'] or session.source!=Path(source.get().strip()).absolute():
                 raise ValueError('Încarcă indexul fișierului sursă')
-            return index
+            return session
         def seek(step=None):
+            if current['busy']:return
             try:
-                index=selected()
-                n=int(position.get()) if step is None else min(index.count-1,max(0,current['frame']+step))
-                if not 0<=n<index.count:raise ValueError('Cadru în afara clipului')
-                enqueue('Previzualizare cadru',lambda ctx:(index,n,preview_frame(index,n,ctx),False))
+                session=selected();count=current['count']
+                n=int(position.get()) if step is None else min(count-1,max(0,current['frame']+step))
+                if not 0<=n<count:raise ValueError('Cadru în afara clipului')
+                enqueue('Previzualizare cadru',lambda ctx:session.seek(n,ctx))
             except ValueError as e:caption.set(str(e))
         def mark(var,offset=0):
             if current['busy']:return
@@ -536,12 +545,14 @@ class App(tk.Tk):
         ttk.Button(marks,text='Marchează final',command=lambda:mark(end,1)).pack(side='left',expand=True,fill='x')
         ttk.Combobox(controls,textvariable=mode,state='readonly',values=('Păstrează intervalul','Elimină intervalul')).pack(fill='x',pady=2)
         def manual():
+            if current['busy']:return
             try:
-                index=selected();a,b=int(start.get()),int(end.get());m='keep' if mode.get().startswith('Păstrează') else 'remove'
-                frame_ranges(index,a,b,m)
+                session=selected();a,b=int(start.get()),int(end.get());m='keep' if mode.get().startswith('Păstrează') else 'remove'
+                if not 0<=a<b<=current['count'] or (m=='remove' and a==0 and b==current['count']):
+                    raise ValueError('Interval cadre invalid')
                 directory=dest.get().strip()
                 if not directory:raise ValueError('Alege destinația')
-                enqueue('Video Cut',lambda ctx:str(cut_indexed(index,directory,a,b,ctx,m)))
+                enqueue('Video Cut',lambda ctx:session.export(directory,a,b,ctx,m))
             except ValueError as e:caption.set(str(e))
         ttk.Button(controls,text='Taie intervalul',command=manual).pack(fill='x')
         ttk.Separator(controls).pack(fill='x',pady=3)
@@ -556,7 +567,12 @@ class App(tk.Tk):
         ttk.Button(controls,text='Taie automat',command=automatic).pack(fill='x')
         ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRezultat MP4 recodat; original intact.\nIntro: buton separat sus.',wraplength=240).pack(anchor='w',pady=2)
         def invalidate(*_):
-            current.update(index=None,image=None);img.configure(image='',text='Încarcă indexul nou')
+            session=current['session']
+            if session is not None:session.retire()
+            if self.cut_session is session:self.cut_session=None
+            current.update(session=None,count=0,frame=0,image=None,generation=current['generation']+1)
+            position.set('0');start.set('0');end.set('1')
+            img.configure(image='',text='Încarcă indexul nou');caption.set('Indexul anterior a fost închis.')
         source.trace_add('write',invalidate)
         self.after(80,receive)
 
@@ -888,6 +904,7 @@ class App(tk.Tk):
         if self.play_stop is not None:self.play_stop.set()
         if self.prefetch_stop is not None:self.prefetch_stop.set()
         if self.sort_exact is not None:self.sort_exact.retire();self.sort_exact=None
+        if self.cut_session is not None:self.cut_session.retire();self.cut_session=None
         self.worker.close()
         def wait():
             if self.worker.stopped: self.destroy()

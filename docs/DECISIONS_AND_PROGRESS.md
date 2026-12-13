@@ -155,3 +155,6 @@ Stage 34 hosted 49067673800 passed 202 tests and both frozen variants. Added bou
 
 ### Windows checkpoint — milestone 36
 Stage 35 native 49078013824 passed 204 tests and both frozen variants. Persistent indexed Sorter previous/next for pending/skipped, no implicit Undo or counter changes; explicit actions and identity guards preserved. Source field edits invalidate old preview/targets. Four new tests pending native CI. Target PC interactive validation, FFmpeg redistribution and production AI privacy gates remain open.
+
+### Windows checkpoint — milestone 37
+Stage 36 native 49121128590 passed 208/208 and both frozen variants. Video Cut single-index ownership, cooperative preview retirement, stale-generation guard and cleanup on source/module/app change. Active export retains lease until completion. Five lifecycle tests pending. Continuous cut playback, distribution licensing and hardware acceptance remain open. No Android/AI activation.
