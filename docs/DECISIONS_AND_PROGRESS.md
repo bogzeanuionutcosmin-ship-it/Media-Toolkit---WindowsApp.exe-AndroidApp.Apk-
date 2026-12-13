@@ -143,3 +143,6 @@ Milestone 31 hosted 48990578320 passed 192 tests and both frozen variants; bundl
 
 ### Decizie proprietar — 2026-12-13: AI exclusiv local
 Aprobare condiționată: fișierele nu sunt trimise extern și nimănui nu i se acordă acces la ele. Contract actualizat în specificație, reguli și validare: inferență offline, date derivate locale, zero telemetrie, fără servicii remote, model local verificat, fallback clasic, verificări de izolare înainte de activare. Nu a fost integrat niciun model și nu se declară încă izolarea verificată. Milestone 32 native run 49036936710 confirmed 195 tests successful, both frozen acceptance variants passed, 995/998 manifest files verified. Bundled runtime not distributed; Windows first.
+
+### Windows checkpoint — milestone 33
+Added developer-only synthetic ESPCN/FSRCNN benchmark and hash-pinned local graph verification; baseline/candidate metrics, CPU target, no media input or downloads. Five new standard-library tests pending. No model chosen or shipped, no OS isolation validated; production AI remains disabled. See docs/AI_OFFLINE_EVALUATION.md.
