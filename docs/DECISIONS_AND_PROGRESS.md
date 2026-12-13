@@ -158,3 +158,6 @@ Stage 35 native 49078013824 passed 204 tests and both frozen variants. Persisten
 
 ### Windows checkpoint — milestone 37
 Stage 36 native 49121128590 passed 208/208 and both frozen variants. Video Cut single-index ownership, cooperative preview retirement, stale-generation guard and cleanup on source/module/app change. Active export retains lease until completion. Five lifecycle tests pending. Continuous cut playback, distribution licensing and hardware acceptance remain open. No Android/AI activation.
+
+### Windows checkpoint — milestone 38
+Stage 37 native 49131503821 passed 213/213 and both frozen variants. Video Cut silent continuous preview, bounded frame queue, pause/EOF exact re-decode using indexed PTS; approximate live clock, no mark/export until confirmed frame. Correct indexed video stream selection. Four new tests pending native CI. No audio preview in Cut yet, no physical acceptance, release or AI activation.

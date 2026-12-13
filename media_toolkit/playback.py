@@ -41,18 +41,21 @@ def _read_frames(pipe,queue,finished):
         finished.set()
 
 
-def play_preview(path,expected,start,ctx,stop,emit):
+def play_preview(path,expected,start,ctx,stop,emit,*,video_stream=None):
     """Emit (approximate timestamp, PPM bytes). Never modifies source files."""
     from threading import Event
     path=Path(path).absolute();start=float(start)
     if not math.isfinite(start) or start<0:raise ValueError('Poziție invalidă')
     if stop.is_set():return start
     if identity(path)!=expected:raise ValueError('Fișier schimbat; reîncarcă preview')
+    if video_stream is not None and (type(video_stream) is not int or video_stream<0):
+        raise ValueError('Flux video invalid')
+    video_map='0:v:0' if video_stream is None else f'0:{video_stream}'
     rate=RATES.get(ctx.profile.name,10)
     args=[find_tool('ffmpeg'),'-hide_banner','-nostdin','-v','error',
           '-protocol_whitelist','file,pipe','-threads',str(ctx.profile.threads),
           '-filter_threads','1','-ss',f'{start:.6f}','-re','-i',str(path),
-          '-map','0:v:0','-an','-sn','-dn','-vf',
+          '-map',video_map,'-an','-sn','-dn','-vf',
           f'fps={rate},scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2',
           '-pix_fmt','rgb24','-c:v','rawvideo','-threads','1','-f','rawvideo','-']
     flags=subprocess.CREATE_NO_WINDOW|subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name=='nt' else 0

@@ -463,8 +463,9 @@ class App(tk.Tk):
         panel.bind('<Configure>',lambda e:panel.itemconfigure(window,width=e.width))
         img=ttk.Label(left,text='Încarcă indexul de cadre pentru previzualizare');img.pack(fill='both',expand=True)
         caption=tk.StringVar(value='Cadre indexate pe disc');ttk.Label(left,textvariable=caption,wraplength=390).pack()
-        current={'session':None,'count':0,'frame':0,'busy':False,'image':None,'generation':0}
-        replies=Queue(maxsize=1)
+        current={'session':None,'count':0,'frame':0,'busy':False,'image':None,'generation':0,
+                 'exact':False,'playing':False,'stop':None}
+        replies=Queue(maxsize=1);live_frames=Queue(maxsize=1)
         position=tk.StringVar(value='0');start=tk.StringVar(value='0');end=tk.StringVar(value='1')
         mode=tk.StringVar(value='Păstrează intervalul')
         head=tk.StringVar(value='0');tail=tk.StringVar(value='0')
@@ -483,7 +484,7 @@ class App(tk.Tk):
             return True
         def display(value):
             n=value['frame'];count=value['count']
-            current.update(count=count,frame=n)
+            current.update(count=count,frame=n,exact=True)
             position.set(str(n))
             try:
                 photo=tk.PhotoImage(data=value['image'],format='PPM',master=self)
@@ -494,7 +495,18 @@ class App(tk.Tk):
         def receive():
             if token!=self.sort_token:return
             try:
+                gen,seconds,data=live_frames.get_nowait()
+                if gen==current['generation'] and current['playing']:
+                    try:
+                        photo=tk.PhotoImage(data=data,format='PPM',master=self)
+                        current['image']=photo;img.configure(image=photo,text='')
+                        caption.set(f'Redare silențioasă · ~{seconds:.3f}s · Pauză pentru cadru exact')
+                    except tk.TclError:
+                        pause();caption.set('Previzualizare indisponibilă')
+            except Empty:pass
+            try:
                 generation,status,value=replies.get_nowait();current['busy']=False
+                current['playing']=False;current['stop']=None
                 if generation==current['generation']:
                     if status=='error':caption.set(value)
                     elif isinstance(value,dict):
@@ -525,8 +537,28 @@ class App(tk.Tk):
                 if not 0<=n<count:raise ValueError('Cadru în afara clipului')
                 enqueue('Previzualizare cadru',lambda ctx:session.seek(n,ctx))
             except ValueError as e:caption.set(str(e))
+        def start_play():
+            if current['busy']:return
+            try:
+                session=selected()
+                if not current['exact']:raise ValueError('Alege întâi un cadru exact')
+                n=current['frame'];generation=current['generation'];stop=Event()
+                try:live_frames.get_nowait()
+                except Empty:pass
+                def emit(t,data):
+                    if token==self.sort_token:latest(live_frames,(generation,t,data))
+                if enqueue('Video Cut · redare',lambda ctx:session.play(n,ctx,stop,emit)):
+                    current.update(playing=True,stop=stop,exact=False)
+                    caption.set('Redare silențioasă · marcaje disponibile după pauză')
+            except ValueError as e:caption.set(str(e))
+        def pause():
+            if current['stop'] is not None:current['stop'].set()
+        playback_controls=ttk.Frame(left);playback_controls.pack(fill='x',pady=2)
+        ttk.Button(playback_controls,text='Redă ▶',command=start_play).pack(side='left',expand=True,fill='x')
+        ttk.Button(playback_controls,text='Pauză / cadru exact',command=pause).pack(side='left',expand=True,fill='x')
         def mark(var,offset=0):
             if current['busy']:return
+            if not current['exact']:caption.set('Selectează un cadru exact înainte de marcare.');return
             try:selected();var.set(str(current['frame']+offset))
             except ValueError as e:caption.set(str(e))
         def line(label,var):
@@ -546,6 +578,7 @@ class App(tk.Tk):
         ttk.Combobox(controls,textvariable=mode,state='readonly',values=('Păstrează intervalul','Elimină intervalul')).pack(fill='x',pady=2)
         def manual():
             if current['busy']:return
+            if not current['exact']:caption.set('Selectează un cadru exact înainte de export.');return
             try:
                 session=selected();a,b=int(start.get()),int(end.get());m='keep' if mode.get().startswith('Păstrează') else 'remove'
                 if not 0<=a<b<=current['count'] or (m=='remove' and a==0 and b==current['count']):
@@ -565,12 +598,14 @@ class App(tk.Tk):
                 enqueue('Tăiere automată',lambda ctx:auto_trim(name,directory,a,b,ctx,self.state_dir))
             except ValueError as e:caption.set(str(e))
         ttk.Button(controls,text='Taie automat',command=automatic).pack(fill='x')
-        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRezultat MP4 recodat; original intact.\nIntro: buton separat sus.',wraplength=240).pack(anchor='w',pady=2)
+        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRedare silențioasă, timp aproximativ; pauză pentru verificare exactă.\nRezultat MP4 recodat; original intact.',wraplength=240).pack(anchor='w',pady=2)
         def invalidate(*_):
+            pause()
             session=current['session']
             if session is not None:session.retire()
             if self.cut_session is session:self.cut_session=None
-            current.update(session=None,count=0,frame=0,image=None,generation=current['generation']+1)
+            current.update(session=None,count=0,frame=0,image=None,generation=current['generation']+1,
+                           exact=False,playing=False,stop=None)
             position.set('0');start.set('0');end.set('1')
             img.configure(image='',text='Încarcă indexul nou');caption.set('Indexul anterior a fost închis.')
         source.trace_add('write',invalidate)

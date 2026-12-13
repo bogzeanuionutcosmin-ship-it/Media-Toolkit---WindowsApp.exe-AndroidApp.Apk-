@@ -9,6 +9,7 @@ from threading import Event, Lock
 
 from .jobs import Cancelled
 from .video_cut import make_index, preview_frame, cut_indexed
+from .playback import play_preview
 
 
 class PreviewScope:
@@ -98,6 +99,32 @@ class CutSession:
     def seek(self, n, ctx):
         with self._use(ctx):
             return self._preview(self._require_index(), n, PreviewScope(ctx, self._retired))
+
+    def play(self, n, ctx, stop, emit):
+        """Approximate playback, then decode an exact indexed frame on pause."""
+        with self._use(ctx):
+            scope = PreviewScope(ctx, self._retired)
+            index = self._require_index()
+            scope.check()
+            index.check()
+            if type(n) is not int or not 0 <= n < index.count:
+                raise ValueError('Cadru invalid')
+            if stop.is_set() or n == index.count-1:
+                return self._preview(index, n, scope)
+            # Seek relative to container origin; index relative to first frame.
+            offset = float(index.first * index.time_base) - index.origin
+            start = max(0., index.seconds(n) + offset)
+            def relative(t):
+                return max(0., min(index.duration, t-offset))
+            def live(t, data):
+                scope.check()
+                emit(relative(t), data)
+            last = play_preview(index.source, index.before, start, scope, stop, live,
+                                video_stream=index.video)
+            scope.check()
+            index.check()
+            frame = min(index.count-1, index.frame_at(relative(last)))
+            return self._preview(index, frame, scope)
 
     def export(self, destination, start, end, ctx, mode):
         # Retiring the UI prevents queued work from starting. An active
