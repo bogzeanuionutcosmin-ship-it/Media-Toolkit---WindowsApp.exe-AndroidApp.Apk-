@@ -152,3 +152,6 @@ Stage 33 native 200/200 and both frozen variants passed. Actual local synthetic 
 
 ### Windows checkpoint — milestone 35
 Stage 34 hosted 49067673800 passed 202 tests and both frozen variants. Added bounded fixed-corner masked retrieval for Medium/Strict visual duplicate analysis, review-only on masked hints; no new decode or AI. Two regressions pending. Arbitrary overlays and real-corpus accuracy remain unvalidated. Production AI stays disabled.
+
+### Windows checkpoint — milestone 36
+Stage 35 native 49078013824 passed 204 tests and both frozen variants. Persistent indexed Sorter previous/next for pending/skipped, no implicit Undo or counter changes; explicit actions and identity guards preserved. Source field edits invalidate old preview/targets. Four new tests pending native CI. Target PC interactive validation, FFmpeg redistribution and production AI privacy gates remain open.

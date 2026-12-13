@@ -23,6 +23,7 @@ class SortSession(FolderActions):
         self.db.executescript('''CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,path TEXT UNIQUE,kind TEXT,state TEXT DEFAULT 'pending',op INTEGER);
         CREATE INDEX IF NOT EXISTS pending ON items(state,id); CREATE INDEX IF NOT EXISTS processed ON items(id) WHERE state!='pending';
         CREATE INDEX IF NOT EXISTS processed_op ON items(op) WHERE state='processed';
+        CREATE INDEX IF NOT EXISTS browsable_items ON items(id) WHERE state IN ('pending','skipped');
         CREATE TABLE IF NOT EXISTS destinations(key TEXT PRIMARY KEY,path TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS config(name TEXT PRIMARY KEY,value TEXT);
         CREATE TABLE IF NOT EXISTS intent(slot INTEGER PRIMARY KEY CHECK(slot=1),item INTEGER,action TEXT,
@@ -93,7 +94,40 @@ class SortSession(FolderActions):
         self.db.executemany('INSERT OR REPLACE INTO config(name,value) VALUES(?,?)',
                            [('shortcut-'+name,value) for name,value in keys.items()]);self.db.commit()
 
-    def current(self):return self.db.execute("SELECT id,path,kind FROM items WHERE state='pending' ORDER BY id LIMIT 1").fetchone()
+    def current(self):
+        # A manually selected item persists per source, including skipped
+        # originals. Processed/moved/deleted items require explicit Undo.
+        row=self.db.execute("""SELECT i.id,i.path,i.kind FROM items i JOIN config c
+            ON i.id=CAST(c.value AS INTEGER) WHERE c.name='cursor'
+            AND i.state IN ('pending','skipped')""").fetchone()
+        return row or self.db.execute("SELECT id,path,kind FROM items WHERE state='pending' ORDER BY id LIMIT 1").fetchone()
+
+    def item_state(self,item):
+        row=self.db.execute('SELECT state FROM items WHERE id=?',(item,)).fetchone()
+        return row[0] if row else None
+
+    def navigate(self,direction,ctx):
+        """Review still-present inventory entries without changing history.
+
+        Missing entries remain visible for review. Actual mutation still
+        requires the ordinary identity and journal checks.
+        """
+        if direction not in (-1,1):raise ValueError('Direcție invalidă')
+        ctx.check();self.recover(ctx);self.recover_folders(ctx,sync=False)
+        row=self.current()
+        if row:
+            query=("SELECT id FROM items WHERE state IN ('pending','skipped') AND id<? ORDER BY id DESC LIMIT 1"
+                   if direction==-1 else
+                   "SELECT id FROM items WHERE state IN ('pending','skipped') AND id>? ORDER BY id LIMIT 1")
+            target=self.db.execute(query,(row[0],)).fetchone()
+        elif direction==-1:
+            target=self.db.execute("SELECT id FROM items WHERE state IN ('pending','skipped') ORDER BY id DESC LIMIT 1").fetchone()
+        else:target=None
+        if not target:return 'Nu există alt fișier disponibil în această direcție.'
+        ctx.check()
+        self.db.execute("INSERT OR REPLACE INTO config VALUES('cursor',?)",(str(target[0]),));self.db.commit()
+        return 'Navigare fără mutare sau Undo.'
+
     def next_pending(self,item):
         return self.db.execute("SELECT id,path,kind FROM items WHERE state='pending' AND id>? ORDER BY id LIMIT 1",(item,)).fetchone()
     def _initialize_counts(self):
@@ -124,6 +158,12 @@ class SortSession(FolderActions):
         self.db.execute('UPDATE items SET state=?,op=? WHERE id=?',(status,op,item))
         self.db.execute("UPDATE config SET value=CAST(value AS INTEGER)+? WHERE name='done'",(delta,))
         self.db.execute('DELETE FROM intent WHERE slot=1')
+        # After an actual operation return to the first pending item; an
+        # explicit Undo selects its restored original for inspection.
+        if status=='pending':
+            self.db.execute("INSERT OR REPLACE INTO config VALUES('cursor',?)",(str(item),))
+        else:
+            self.db.execute("DELETE FROM config WHERE name='cursor'")
         self.db.commit()
 
     def _intent(self,item,action,src,dst,expected,floor,op=None):
@@ -222,7 +262,7 @@ class SortSession(FolderActions):
             raise ValueError('Selecția video s-a schimbat; reîncarcă preview')
         data=cache.render(row[1],expected,position,ctx,number=number,step=step)
         total,done=self.totals()
-        return dict(data,row=row,error='',total=total,done=done,destinations=self.destinations(),shortcuts=self.shortcuts())
+        return dict(data,row=row,error='',total=total,done=done,destinations=self.destinations(),shortcuts=self.shortcuts(),item_state=self.item_state(item_id))
 
     def preview(self,ctx,seconds=0.,zoom=1.,metadata=None,*,row=None,cached=None):
         row=self.current() if row is None else row
@@ -231,7 +271,7 @@ class SortSession(FolderActions):
             try:
                 if identity(row[1])==cached.get('identity'):
                     total,done=self.totals()
-                    return dict(cached,total=total,done=done,destinations=self.destinations(),shortcuts=self.shortcuts())
+                    return dict(cached,total=total,done=done,destinations=self.destinations(),shortcuts=self.shortcuts(),item_state=self.item_state(row[0]))
             except (OSError,ValueError):pass
         data=None;error='';expected=None;duration=0.;fps=0.;position=0.
         if row:
@@ -270,7 +310,8 @@ class SortSession(FolderActions):
                 if expected is None:data=None
         total,done=self.totals()
         return {'row':row,'image':data,'error':error,'total':total,'done':done or 0,'destinations':self.destinations(),
-                'identity':expected,'duration':duration,'fps':fps,'position':position,'zoom':zoom,'shortcuts':self.shortcuts()}
+                'identity':expected,'duration':duration,'fps':fps,'position':position,'zoom':zoom,'shortcuts':self.shortcuts(),
+                'item_state':self.item_state(row[0]) if row else None}
     def close(self):self.db.close()
     def __enter__(self):return self
     def __exit__(self,*exc):self.close()

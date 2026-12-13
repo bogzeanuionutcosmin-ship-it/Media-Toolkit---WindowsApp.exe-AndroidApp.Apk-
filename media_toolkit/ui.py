@@ -195,7 +195,7 @@ class App(tk.Tk):
             if not self.submit('Media Sorter',job):current['busy']=False
         def load():
             if current['busy'] or not source.get().strip():return
-            current['root']=Path(source.get().strip());current['id']=None;current['identity']=None;cache[0]=None
+            current['root']=Path(source.get().strip()).absolute();current['id']=None;current['identity']=None;cache[0]=None
             enqueue(None,reload_folders=True)
         def move(action):
             if current['busy'] or current['id'] is None:return
@@ -327,6 +327,10 @@ class App(tk.Tk):
         delete_button=ttk.Button(controls,text='Delete (X)',command=lambda:move('delete'));delete_button.pack(side='left')
         self.sort_undo=lambda:enqueue(lambda session,ctx:session.undo(ctx))
         undo_button=ttk.Button(controls,text='Undo (Z)',command=self.sort_undo);undo_button.pack(side='left')
+        navigation=ttk.Frame(right);navigation.pack(fill='x',pady=2)
+        ttk.Button(navigation,text='← Fișier anterior',command=lambda:enqueue(lambda session,ctx:session.navigate(-1,ctx))).pack(side='left',expand=True,fill='x')
+        ttk.Button(navigation,text='Fișier următor →',command=lambda:enqueue(lambda session,ctx:session.navigate(1,ctx))).pack(side='left',expand=True,fill='x')
+        ttk.Label(right,text='Navigarea revizitează fișierele în așteptare și Skip, fără Undo. Pentru fișiere mutate/șterse, folosește Undo.',wraplength=310).pack(anchor='w')
         undo_controls=ttk.Frame(right);undo_controls.pack(fill='x',pady=2)
         ttk.Button(undo_controls,text='Undo Move',command=lambda:enqueue(lambda session,ctx:session.undo(ctx,'move'))).pack(side='left',expand=True,fill='x')
         ttk.Button(undo_controls,text='Undo Delete',command=lambda:enqueue(lambda session,ctx:session.undo(ctx,'delete'))).pack(side='left',expand=True,fill='x')
@@ -346,8 +350,22 @@ class App(tk.Tk):
                         command=lambda:stop_prefetch() if not prefetch_enabled.get() else None).pack(anchor='w')
         ttk.Button(right,text='Încarcă / reia sursa',command=load).pack(fill='x')
         ttk.Label(right,text='Folder: introdu tasta și noul nume. Redenumirea/ștergerea fizică este permisă doar pentru subfolderele directe ale sursei; ștergerea este recuperabilă. Preview silențios și index exact opțional; redare cu sunet prin FFplay în fereastră separată.',wraplength=320).pack(anchor='w')
+        def invalidate_source(*_):
+            # Editing the source invalidates the displayed session immediately.
+            # A previously submitted job may finish against its captured root,
+            # but its stale preview must never authorize a new action.
+            stop_play();stop_prefetch()
+            current.update(root=None,id=None,identity=None,kind=None,path=None,image=None,
+                           frame=None,frame_count=None,keys=set())
+            cache[0]=None
+            frame_number.set('');seek.set('0');zoom.set('1')
+            image.configure(image='',text='Încarcă noua sursă')
+            caption.set('Sursa s-a schimbat. Apasă Încarcă / reia sursa.')
+            for child in targets.winfo_children():child.destroy()
+        source.trace_add('write',invalidate_source)
         def keypress(event):
             if isinstance(event.widget,(ttk.Entry,tk.Entry,ttk.Combobox)):return
+            if not current['root']:return
             k=event.char.lower()
             keys=current['shortcuts']
             if k==keys['undo']:enqueue(lambda session,ctx:session.undo(ctx))
@@ -360,7 +378,10 @@ class App(tk.Tk):
             try:
                 t,payload=self.sort_updates.get_nowait()
                 if t==token:
-                    current['busy']=False;row=payload['row'];current['id']=row[0] if row else None
+                    current['busy']=False
+                    if current['root'] is None:
+                        self.after(150,consume);return
+                    row=payload['row'];current['id']=row[0] if row else None
                     for field in ('identity','duration','fps','position'):current[field]=payload.get(field,0. if field!='identity' else None)
                     current['kind']=row[2] if row else None;current['path']=row[1] if row else None
                     current['frame']=payload.get('frame');current['frame_count']=payload.get('frame_count')
@@ -368,6 +389,7 @@ class App(tk.Tk):
                     seek.set(f"{current['position']:.3f}");zoom.set(str(int(payload.get('zoom',1))))
                     meta=f" · {current['position']:.2f}/{current['duration']:.2f}s · {current['fps']:.2f} FPS" if current['kind']=='video' else ''
                     if current['frame'] is not None:meta+=f" · cadru exact {current['frame']}/{current['frame_count']-1}"
+                    if payload.get('item_state')=='skipped':meta+=' · Skip anterior (revizuire)'
                     caption.set((Path(row[1]).name if row else 'Fără fișier disponibil')+f" · {payload['done']}/{payload['total']}"+meta+' · '+payload['error']+' '+payload.get('notice',''))
                     current['shortcuts']=payload.get('shortcuts',{'skip':'s','delete':'x','undo':'z'})
                     for button,label,key_name in ((skip_button,'Skip','skip'),(delete_button,'Delete','delete'),(undo_button,'Undo','undo')):
