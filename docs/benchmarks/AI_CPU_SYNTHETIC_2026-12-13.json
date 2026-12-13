@@ -1,0 +1,39 @@
+{
+  "scope": "synthetic CPU experiment only",
+  "torch": "2.10.0+cpu",
+  "device": "cpu",
+  "threads": 2,
+  "steps": 80,
+  "parameters": 5276,
+  "train_images": 24,
+  "holdout_images": 8,
+  "resolution": "32x32 to 64x64",
+  "train_seconds": 0.5598,
+  "bicubic_seconds": 0.000922,
+  "neural_seconds": 0.005231,
+  "bicubic_psnr_db": [
+    36.038,
+    35.0953,
+    35.5798,
+    35.5483,
+    35.3744,
+    35.6635,
+    35.3059,
+    36.5
+  ],
+  "neural_psnr_db": [
+    36.6142,
+    35.7841,
+    35.9958,
+    36.0561,
+    35.8194,
+    36.0531,
+    35.778,
+    37.2264
+  ],
+  "mean_bicubic_psnr_db": 35.6381,
+  "mean_neural_psnr_db": 36.1659,
+  "model_saved": false,
+  "production_enabled": false,
+  "network_isolation_verified": false
+}

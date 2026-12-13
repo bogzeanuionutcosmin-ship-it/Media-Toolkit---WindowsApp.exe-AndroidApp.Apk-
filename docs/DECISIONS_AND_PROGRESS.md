@@ -146,3 +146,6 @@ Aprobare condiționată: fișierele nu sunt trimise extern și nimănui nu i se 
 
 ### Windows checkpoint — milestone 33
 Added developer-only synthetic ESPCN/FSRCNN benchmark and hash-pinned local graph verification; baseline/candidate metrics, CPU target, no media input or downloads. Five new standard-library tests pending. No model chosen or shipped, no OS isolation validated; production AI remains disabled. See docs/AI_OFFLINE_EVALUATION.md.
+
+### Windows checkpoint — milestone 34
+Stage 33 native 200/200 and both frozen variants passed. Actual local synthetic neural CPU experiment (PyTorch already installed, no model downloads) achieved +0.5278 dB PSNR vs bicubic on 8 tiny held-out images, slower inference. No real-media or target-PC validation, no pretrained candidate tested, no weights saved, no isolation proof. Two bound tests pending. Production AI disabled; see docs/AI_OFFLINE_EVALUATION.md.
