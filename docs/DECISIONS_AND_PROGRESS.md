@@ -149,3 +149,6 @@ Added developer-only synthetic ESPCN/FSRCNN benchmark and hash-pinned local grap
 
 ### Windows checkpoint — milestone 34
 Stage 33 native 200/200 and both frozen variants passed. Actual local synthetic neural CPU experiment (PyTorch already installed, no model downloads) achieved +0.5278 dB PSNR vs bicubic on 8 tiny held-out images, slower inference. No real-media or target-PC validation, no pretrained candidate tested, no weights saved, no isolation proof. Two bound tests pending. Production AI disabled; see docs/AI_OFFLINE_EVALUATION.md.
+
+### Windows checkpoint — milestone 35
+Stage 34 hosted 49067673800 passed 202 tests and both frozen variants. Added bounded fixed-corner masked retrieval for Medium/Strict visual duplicate analysis, review-only on masked hints; no new decode or AI. Two regressions pending. Arbitrary overlays and real-corpus accuracy remain unvalidated. Production AI stays disabled.

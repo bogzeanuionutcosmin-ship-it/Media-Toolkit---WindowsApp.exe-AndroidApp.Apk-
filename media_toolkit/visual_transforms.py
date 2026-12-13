@@ -142,3 +142,38 @@ def color_shift_match(a,b):
     offsets=[sum(left[i]-right[i] for i in range(c,RGB_BYTES,3))//(SIDE*SIDE) for c in range(3)]
     if not any(abs(v)>=3 for v in offsets) or any(abs(v)>40 for v in offsets):return False
     return sum(abs(left[i]-right[i]-offsets[i%3]) for i in range(RGB_BYTES))<=6*RGB_BYTES
+
+
+@lru_cache(maxsize=4)
+def corner_pixels(corner):
+    if corner not in CORNERS:
+        raise ValueError('Unknown corner')
+    left=corner in ('top-left','bottom-left')
+    top=corner in ('top-left','top-right')
+    xs=range(7) if left else range(SIDE-7,SIDE)
+    ys=range(7) if top else range(SIDE-7,SIDE)
+    return tuple((y*SIDE+x)*3 for y in ys for x in xs)
+
+
+def masked_corner_keys(samples, level, ctx):
+    """Extra review-only retrieval keys, no new decode or full image buffers.
+
+    The same fixed corner is neutralized on both sides. A hit is not proof
+    that the difference is a watermark (it may be real content).
+    """
+    if level not in ('Medie','Strict'):
+        return {}
+    result={}
+    for corner in CORNERS:
+        keys=set()
+        offsets=corner_pixels(corner)
+        for t,_,_,_,rgb in samples:
+            ctx.check()
+            masked=bytearray(rgb)
+            for i in offsets:
+                masked[i:i+3]=b'\x80\x80\x80'
+            frame=sample(t,bytes(masked))
+            if frame is not None:
+                keys.update(paired_keys([frame]))
+        result['review-corner-'+corner]=keys
+    return result

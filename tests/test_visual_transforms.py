@@ -8,7 +8,7 @@ import unittest
 from media_toolkit.duplicate_plan import (candidate_hints, compare_candidate,
     full_duplicates, strong_match)
 from media_toolkit.visual_transforms import (sample, transform_rgb, sequence, paired_keys,
-    plain_keys, variants, ORIENTATIONS, RGB_BYTES)
+    plain_keys, variants, ORIENTATIONS, RGB_BYTES, masked_corner_keys, corner_pixels)
 from media_toolkit.engine import ffmpeg
 from media_toolkit.files import Journal
 from test_core import context
@@ -66,6 +66,49 @@ class TransformRules(unittest.TestCase):
             (('plain',band,value,i) for band,value in paired_keys(sig) for i in range(1,130)))
         self.assertEqual(candidate_hints(db,sig,{},context(),dense=True),({},True))
         db.close()
+
+    def test_masked_corner_discovery_is_review_only(self):
+        original=fingerprint(39)
+        self.assertIsNotNone(original)
+        rgb=bytearray(original[4])
+        for i in corner_pixels('top-left'):
+            rgb[i:i+3]=b'\xff\xff\xff'
+        altered=sample(0.,bytes(rgb))
+        self.assertIsNotNone(altered)
+        key='review-corner-top-left'
+        left=masked_corner_keys([original],'Medie',context())
+        right=masked_corner_keys([altered],'Medie',context())
+        self.assertTrue(left[key]);self.assertEqual(left[key],right[key])
+        self.assertEqual(masked_corner_keys([original],'Rapid',context()),{})
+        db=sqlite3.connect(':memory:')
+        try:
+            db.executescript('''CREATE TABLE bands(band INTEGER,value INTEGER,item INTEGER);
+                CREATE TABLE transform_bands(variant TEXT,band INTEGER,value INTEGER,item INTEGER,
+                PRIMARY KEY(variant,band,value,item)) WITHOUT ROWID;''')
+            db.executemany('INSERT INTO transform_bands VALUES(?,?,?,?)',
+                           ((key,band,value,1) for band,value in left[key]))
+            hints,saturated=candidate_hints(db,[altered],{},context(),dense=True,review_keys=right)
+            self.assertFalse(saturated)
+            self.assertEqual(hints,{1:{('review',key)}})
+            self.assertEqual(compare_candidate([altered],[original],{},hints[1],'photo','Medie',context()),
+                             (0,'review:corner-top-left'))
+            # Even identical full fingerprints cannot be promoted on a
+            # masked-only retrieval hint.
+            self.assertEqual(compare_candidate([original],[original],{},hints[1],'photo','Medie',context())[0],0)
+        finally:db.close()
+
+    def test_masked_review_still_checks_unmasked_content(self):
+        original=fingerprint(39)
+        rgb=bytearray(original[4])
+        # Preserve the masked corner but change everything else.
+        keep=set(corner_pixels('top-left'))
+        for i in range(0,RGB_BYTES,3):
+            if i not in keep:
+                rgb[i:i+3]=bytes(255-v for v in rgb[i:i+3])
+        altered=sample(0.,bytes(rgb))
+        self.assertIsNotNone(altered)
+        self.assertIsNone(compare_candidate([original],[altered],{},
+            {('review','review-corner-top-left')},'photo','Strict',context()))
 
     def test_crop_discovery_in_both_source_orders(self):
         db=sqlite3.connect(':memory:')

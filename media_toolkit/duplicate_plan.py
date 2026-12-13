@@ -20,7 +20,7 @@ from .files import Journal, digest, identity, occupied, available
 from .similarity import LEVELS, bands, distance, match
 from .visual_cache import optional_cache
 from .visual_transforms import (sample, variants, paired_keys, plain_keys, sequence, CROPS,
-    CORNERS, corner_match, color_shift_match, coarse_rgb_error)
+    CORNERS, corner_match, color_shift_match, coarse_rgb_error, masked_corner_keys)
 
 
 def rich_samples(path, kind, duration, level, ctx):
@@ -102,7 +102,7 @@ def strong_match(left, right, kind, level, frame_check=None):
     return False
 
 
-def candidate_hints(db,sig,transformed,ctx,dense=False):
+def candidate_hints(db,sig,transformed,ctx,dense=False,review_keys=None):
     """Bounded candidate map: (side, fixed transform). Saturation retains files."""
     hints={}
     def query(table,keys,name,side):
@@ -135,17 +135,22 @@ def candidate_hints(db,sig,transformed,ctx,dense=False):
                 hints.setdefault(item,set()).add(('left',name))
         if name.startswith('crop-') and not query('transform_bands',raw,name,'right'):
             return {},True
+    for name,keys in (review_keys or {}).items():
+        if not query('transform_bands',keys,name,'review'):
+            return {},True
     return hints,False
 
 
 def compare_candidate(sig,previous,transformed,hints,kind,level,ctx):
     # Preserve the stricter direct comparison, then check only transformations
     # supported by index hits, never arbitrary per-frame orientation changes.
-    if strong_match(sig,previous,kind,level):return 1,'plain'
+    # Masked-corner discovery alone never authorizes a strong edge.
+    ordinary=any(side!='review' for side,_ in hints)
+    if ordinary and strong_match(sig,previous,kind,level):return 1,'plain'
     weak=None
     for side,name in sorted(hints):
         ctx.check()
-        if side=='plain':continue
+        if side in ('plain','review'):continue
         left,right=(transformed[name],previous) if side=='left' else (sig,sequence(previous,name,ctx))
         if name.startswith('crop-'):
             # Downsampling before a crop loses some information. Use a
@@ -156,11 +161,14 @@ def compare_candidate(sig,previous,transformed,hints,kind,level,ctx):
         if weak is None and match(left,right,kind,LEVELS[level][1]):weak=side+':'+name
     # Local overlays and color changes are intrinsically ambiguous; report
     # stronger review evidence but do not move on these gates alone.
-    if ('plain','plain') in hints:
-        for corner in CORNERS:
-            ctx.check()
-            if strong_match(sig,previous,kind,level,lambda a,b:corner_match(a,b,corner)):
-                return 0,'review:corner-'+corner
+    plain=('plain','plain') in hints
+    for corner in CORNERS:
+        if not plain and ('review','review-corner-'+corner) not in hints:
+            continue
+        ctx.check()
+        if strong_match(sig,previous,kind,level,lambda a,b:corner_match(a,b,corner)):
+            return 0,'review:corner-'+corner
+    if plain:
         if strong_match(sig,previous,kind,level,color_shift_match):return 0,'review:color-shift'
         if match(sig,previous,kind,LEVELS[level][1]):weak=weak or 'plain'
     return (0,weak) if weak else None
@@ -271,7 +279,8 @@ def analyze_index(index, kind, level, ctx, total, cache=None):
             rate=size/duration if duration else size
             db.execute('UPDATE details SET pixels=?,duration=?,fps=?,rate=? WHERE rep=?',(pixels,duration,fps,rate,item))
             transformed=variants(sig,level,ctx)
-            candidates,saturated=candidate_hints(db,sig,transformed,ctx,dense=reps>512)
+            review_keys=masked_corner_keys(sig,level,ctx)
+            candidates,saturated=candidate_hints(db,sig,transformed,ctx,dense=reps>512,review_keys=review_keys)
             if saturated:db.execute('UPDATE details SET saturated=1 WHERE id=?',(item,))
             for candidate,hints in sorted(candidates.items()):
                 ctx.check()
@@ -288,6 +297,9 @@ def analyze_index(index, kind, level, ctx, total, cache=None):
             for name,frames in [('plain',sig),*((name,transformed[name]) for name in CROPS[level])]:
                 db.executemany('INSERT OR IGNORE INTO transform_bands VALUES(?,?,?,?)',
                                ((name,band,value,item) for band,value in paired_keys(frames)))
+            for name,keys in review_keys.items():
+                db.executemany('INSERT OR IGNORE INTO transform_bands VALUES(?,?,?,?)',
+                               ((name,band,value,item) for band,value in keys))
         except (OSError,ValueError,MediaError) as e:
             # Unsupported or inaccessible does not mean corrupt. Preserve originals.
             db.execute("UPDATE details SET status='held',error=? WHERE rep=?",(str(e),item))
