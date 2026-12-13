@@ -140,3 +140,6 @@ Milestone 30 native 48987995495 passed 187 tests and frozen checks. Added privat
 
 ### Windows checkpoint — milestone 32
 Milestone 31 hosted 48990578320 passed 192 tests and both frozen variants; bundled runtime not uploaded. Full-file SHA-256 binds visual cache v2 and duplicate plans to content; preflight rechecks whole family, rejects old unverified plans. More sequential I/O accepted for correctness; concurrent edits can still race. Three new tests pending. No final release or Android.
+
+### Decizie proprietar — 2026-12-13: AI exclusiv local
+Aprobare condiționată: fișierele nu sunt trimise extern și nimănui nu i se acordă acces la ele. Contract actualizat în specificație, reguli și validare: inferență offline, date derivate locale, zero telemetrie, fără servicii remote, model local verificat, fallback clasic, verificări de izolare înainte de activare. Nu a fost integrat niciun model și nu se declară încă izolarea verificată. Milestone 32 native run 49036936710 confirmed 195 tests successful, both frozen acceptance variants passed, 995/998 manifest files verified. Bundled runtime not distributed; Windows first.
