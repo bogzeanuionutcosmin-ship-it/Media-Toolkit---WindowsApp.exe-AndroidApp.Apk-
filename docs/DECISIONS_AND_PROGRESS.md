@@ -161,3 +161,6 @@ Stage 36 native 49121128590 passed 208/208 and both frozen variants. Video Cut s
 
 ### Windows checkpoint — milestone 38
 Stage 37 native 49131503821 passed 213/213 and both frozen variants. Video Cut silent continuous preview, bounded frame queue, pause/EOF exact re-decode using indexed PTS; approximate live clock, no mark/export until confirmed frame. Correct indexed video stream selection. Four new tests pending native CI. No audio preview in Cut yet, no physical acceptance, release or AI activation.
+
+### Windows checkpoint — milestone 39
+Stage 38 hosted 49134228424 passed 217/217, both frozen variants. Video Cut adds independent FFplay A/V audition of selected frame or interval, selectable audio track, exact frame preserved/redecoded, approximate external seek only. Four regression tests pending. Physical audible playback not verified; no public full bundle, AI activation or Android.

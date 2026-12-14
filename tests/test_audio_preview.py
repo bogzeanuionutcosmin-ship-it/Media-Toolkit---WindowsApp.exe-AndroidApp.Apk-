@@ -24,6 +24,18 @@ class AudioPreview(unittest.TestCase):
         self.path.write_bytes(b'changed')
         with patch('media_toolkit.playback.find_tool',side_effect=AssertionError('spawned')):
             with self.assertRaises(ValueError):play_audio_video(self.path,self.original,0.,context(),Event())
+    def test_stream_selection_duration_and_invalid_options(self):
+        from unittest.mock import Mock
+        child=Mock(returncode=0);child.poll.return_value=0
+        with patch('media_toolkit.playback.find_tool',return_value='ffplay'),patch('media_toolkit.playback.subprocess.Popen',return_value=child) as spawn,patch('media_toolkit.playback.stop_process'):
+            play_audio_video(self.path,self.original,.2,context(),Event(),video_stream=2,audio_stream=1,duration=.5)
+            args=spawn.call_args.args[0]
+            for option,value in (('-vst','2'),('-ast','1'),('-t','0.500000000'),('-ss','0.200000000')):
+                self.assertEqual(args[args.index(option)+1],value)
+            spawn.reset_mock()
+            for options in ({'video_stream':-1},{'audio_stream':'0'},{'duration':0},{'duration':float('inf')}):
+                with self.assertRaises(ValueError):play_audio_video(self.path,self.original,0.,context(),Event(),**options)
+            spawn.assert_not_called()
     def test_stop_before_start_never_spawns(self):
         stop=Event();stop.set()
         with patch('media_toolkit.playback.find_tool',side_effect=AssertionError('spawned')):

@@ -134,6 +134,41 @@ class CutSessionLifecycle(unittest.TestCase):
         self.index.close.assert_called_once()
 
 
+    def test_audio_preview_uses_selected_track_and_interval_keeps_frame(self):
+        self.load()
+        self.index.first=10;self.index.time_base=Fraction(1,10);self.index.origin=.5
+        self.index.source=self.session.source;self.index.before=[1,2,3,4];self.index.video=2;self.index.audio=(0,1)
+        with patch('media_toolkit.cut_session.play_audio_video') as play,patch('media_toolkit.cut_session.preview_frame',return_value=b'exact') as preview:
+            result=self.session.audio_preview(3,context(),Event(),interval=(2,7),track=1)
+            self.assertAlmostEqual(play.call_args.args[2],.9)
+            self.assertEqual(play.call_args.kwargs['video_stream'],2)
+            self.assertEqual(play.call_args.kwargs['audio_stream'],1)
+            self.assertAlmostEqual(play.call_args.kwargs['duration'],1.)
+            self.assertEqual(preview.call_args.args[1],3)
+            self.assertEqual(result['frame'],3);self.assertEqual(result['image'],b'exact')
+
+    def test_audio_preview_rejects_missing_track_and_invalid_interval(self):
+        self.load()
+        self.index.audio=()
+        with patch('media_toolkit.cut_session.play_audio_video') as play:
+            with self.assertRaisesRegex(ValueError,'flux audio'):self.session.audio_preview(0,context(),Event())
+            self.index.audio=(1,)
+            with self.assertRaisesRegex(ValueError,'Pistă'):self.session.audio_preview(0,context(),Event(),track=1)
+            with self.assertRaisesRegex(ValueError,'Interval'):self.session.audio_preview(0,context(),Event(),interval=(2,2))
+            play.assert_not_called()
+
+    def test_retirement_during_audio_prevents_stale_preview(self):
+        self.load()
+        self.index.first=0;self.index.time_base=Fraction(1,10);self.index.origin=0
+        self.index.source=self.session.source;self.index.before=[1,2,3,4];self.index.video=0;self.index.audio=(1,)
+        def playback(*args,**kwargs):
+            self.session.retire();self.index.close.assert_not_called()
+        with patch('media_toolkit.cut_session.play_audio_video',side_effect=playback),patch('media_toolkit.cut_session.preview_frame') as preview:
+            with self.assertRaises(Cancelled):self.session.audio_preview(0,context(),Event())
+            preview.assert_not_called()
+        self.index.close.assert_called_once()
+
+
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg missing')
 class CutPlaybackRealMedia(unittest.TestCase):
     def test_silent_playback_pause_returns_verified_frame_and_releases_source(self):

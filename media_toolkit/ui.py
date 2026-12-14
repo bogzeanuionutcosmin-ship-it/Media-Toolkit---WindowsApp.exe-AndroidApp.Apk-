@@ -468,7 +468,7 @@ class App(tk.Tk):
         replies=Queue(maxsize=1);live_frames=Queue(maxsize=1)
         position=tk.StringVar(value='0');start=tk.StringVar(value='0');end=tk.StringVar(value='1')
         mode=tk.StringVar(value='Păstrează intervalul')
-        head=tk.StringVar(value='0');tail=tk.StringVar(value='0')
+        head=tk.StringVar(value='0');tail=tk.StringVar(value='0');audio_track=tk.StringVar(value='1')
         def enqueue(title,work):
             if current['busy']:return False
             current['busy']=True;generation=current['generation']
@@ -491,7 +491,7 @@ class App(tk.Tk):
                 current['image']=photo;img.configure(image=photo,text='')
             except tk.TclError:
                 current['image']=None;img.configure(image='',text='Previzualizare indisponibilă')
-            caption.set(f"Cadru {n} / {count-1} · {value['seconds']:.3f}s · durată {value['duration']:.3f}s")
+            caption.set(f"Cadru {n} / {count-1} · {value['seconds']:.3f}s · durată {value['duration']:.3f}s"+(' · '+value['notice'] if value.get('notice') else ''))
         def receive():
             if token!=self.sort_token:return
             try:
@@ -551,11 +551,32 @@ class App(tk.Tk):
                     current.update(playing=True,stop=stop,exact=False)
                     caption.set('Redare silențioasă · marcaje disponibile după pauză')
             except ValueError as e:caption.set(str(e))
+        def start_audio(selected_interval=False):
+            if current['busy']:return
+            try:
+                session=selected()
+                if not current['exact']:raise ValueError('Alege întâi un cadru exact')
+                n=current['frame'];track=int(audio_track.get())-1;stop=Event()
+                interval=None
+                if selected_interval:
+                    a,b=int(start.get()),int(end.get())
+                    if not 0<=a<b<=current['count']:raise ValueError('Interval cadre invalid')
+                    interval=(a,b)
+                if track<0:raise ValueError('Pista audio se numerotează de la 1')
+                if enqueue('Video Cut · audio/video',lambda ctx:session.audio_preview(n,ctx,stop,interval=interval,track=track)):
+                    current.update(playing=False,stop=stop,exact=False)
+                    caption.set('Redare audio/video în fereastra FFplay; poziția de tăiere rămâne fixă.')
+            except ValueError as e:caption.set(str(e))
         def pause():
             if current['stop'] is not None:current['stop'].set()
         playback_controls=ttk.Frame(left);playback_controls.pack(fill='x',pady=2)
         ttk.Button(playback_controls,text='Redă ▶',command=start_play).pack(side='left',expand=True,fill='x')
         ttk.Button(playback_controls,text='Pauză / cadru exact',command=pause).pack(side='left',expand=True,fill='x')
+        audio_controls=ttk.Frame(left);audio_controls.pack(fill='x',pady=2)
+        ttk.Label(audio_controls,text='Pista audio:').pack(side='left')
+        ttk.Entry(audio_controls,textvariable=audio_track,width=3).pack(side='left')
+        ttk.Button(audio_controls,text='Redă A/V',command=start_audio).pack(side='left',expand=True,fill='x')
+        ttk.Button(audio_controls,text='Ascultă interval',command=lambda:start_audio(True)).pack(side='left',expand=True,fill='x')
         def mark(var,offset=0):
             if current['busy']:return
             if not current['exact']:caption.set('Selectează un cadru exact înainte de marcare.');return
@@ -598,7 +619,7 @@ class App(tk.Tk):
                 enqueue('Tăiere automată',lambda ctx:auto_trim(name,directory,a,b,ctx,self.state_dir))
             except ValueError as e:caption.set(str(e))
         ttk.Button(controls,text='Taie automat',command=automatic).pack(fill='x')
-        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRedare silențioasă, timp aproximativ; pauză pentru verificare exactă.\nRezultat MP4 recodat; original intact.',wraplength=240).pack(anchor='w',pady=2)
+        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRedare silențioasă: pauză pentru cadru exact. A/V: fereastră FFplay, interval orientativ, poziție fixă.\nRezultat MP4 recodat; original intact.',wraplength=240).pack(anchor='w',pady=2)
         def invalidate(*_):
             pause()
             session=current['session']

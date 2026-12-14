@@ -93,7 +93,7 @@ def play_preview(path,expected,start,ctx,stop,emit,*,video_stream=None):
             p.stdout.close()
 
 
-def play_audio_video(path,expected,start,ctx,stop):
+def play_audio_video(path,expected,start,ctx,stop,*,video_stream=None,audio_stream=None,duration=None):
     """Optional independent FFplay window, synchronized A/V by FFplay.
 
     Position in the Tk preview is not updated from FFplay. The process lives
@@ -105,12 +105,23 @@ def play_audio_video(path,expected,start,ctx,stop):
     if stop.is_set():return
     ctx.check()
     if identity(path)!=expected:raise ValueError('Fișier schimbat; reîncarcă preview')
+    for stream in (video_stream,audio_stream):
+        if stream is not None and (type(stream) is not int or stream<0):
+            raise ValueError('Flux multimedia invalid')
+    if duration is not None:
+        duration=float(duration)
+        if not math.isfinite(duration) or duration<=0:
+            raise ValueError('Durată de redare invalidă')
+    selection=[]
+    if video_stream is not None:selection+=['-vst',str(video_stream)]
+    if audio_stream is not None:selection+=['-ast',str(audio_stream)]
+    if duration is not None:selection+=['-t',f'{duration:.9f}']
     try:tool=find_tool('ffplay')
     except MediaError as e:raise MediaError('FFplay opțional lipsește; redarea silențioasă rămâne disponibilă') from e
     args=[tool,'-hide_banner','-loglevel','error','-nostats','-autoexit','-framedrop','-sync','audio',
           '-protocol_whitelist','file,pipe','-threads',str(ctx.profile.threads),'-filter_threads','1',
           '-x','640','-y','480','-window_title','Media Toolkit - preview audio/video','-sn',
-          '-ss',f'{start:.6f}','-i',str(path)]
+          *selection,'-ss',f'{start:.9f}','-i',str(path)]
     flags=subprocess.CREATE_NO_WINDOW|subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name=='nt' else 0
     with tempfile.TemporaryFile() as errors:
         p=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=errors,creationflags=flags)

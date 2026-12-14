@@ -9,7 +9,7 @@ from threading import Event, Lock
 
 from .jobs import Cancelled
 from .video_cut import make_index, preview_frame, cut_indexed
-from .playback import play_preview
+from .playback import play_preview, play_audio_video
 
 
 class PreviewScope:
@@ -125,6 +125,38 @@ class CutSession:
             index.check()
             frame = min(index.count-1, index.frame_at(relative(last)))
             return self._preview(index, frame, scope)
+
+    def audio_preview(self, n, ctx, stop, *, interval=None, track=0):
+        """External synchronized A/V preview; preserve the exact selected frame.
+
+        FFplay seeking and duration are approximate, not a cut verification.
+        The window supplies no trusted current-frame position to Tk.
+        """
+        with self._use(ctx):
+            scope = PreviewScope(ctx, self._retired)
+            index = self._require_index()
+            scope.check();index.check()
+            if type(n) is not int or not 0 <= n < index.count:
+                raise ValueError('Cadru invalid')
+            if not index.audio:
+                raise ValueError('Videoclipul nu are flux audio')
+            if type(track) is not int or not 0 <= track < len(index.audio):
+                raise ValueError('Pistă audio invalidă')
+            first=n;duration=None
+            if interval is not None:
+                first,end=interval
+                if type(first) is not int or type(end) is not int or not 0<=first<end<=index.count:
+                    raise ValueError('Interval cadre invalid')
+                duration=index.seconds(end)-index.seconds(first)
+            offset=float(index.first * index.time_base)-index.origin
+            start=max(0.,index.seconds(first)+offset)
+            if not stop.is_set():
+                play_audio_video(index.source,index.before,start,scope,stop,
+                                 video_stream=index.video,audio_stream=index.audio[track],duration=duration)
+            scope.check();index.check()
+            result=self._preview(index,n,scope)
+            result['notice']='Redare audio încheiată; poziția exactă a rămas neschimbată.'
+            return result
 
     def export(self, destination, start, end, ctx, mode):
         # Retiring the UI prevents queued work from starting. An active
