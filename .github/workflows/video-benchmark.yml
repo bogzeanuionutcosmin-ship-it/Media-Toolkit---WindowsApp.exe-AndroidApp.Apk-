@@ -1,0 +1,30 @@
+name: Generated video collection benchmark
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/benchmark_video_duplicates.py'
+      - '.github/workflows/video-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install FFmpeg for synthetic benchmark only
+        run: choco install ffmpeg --yes --no-progress
+      - name: Generate and analyze 224 real encoded test videos
+        run: python tools/benchmark_video_duplicates.py --families 128 --level Rapid --report video-benchmark.json
+      - name: Retain benchmark metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-video-benchmark
+          path: video-benchmark.json
+          retention-days: 14

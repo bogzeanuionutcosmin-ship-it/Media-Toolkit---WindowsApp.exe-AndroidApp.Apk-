@@ -164,3 +164,6 @@ Stage 37 native 49131503821 passed 213/213 and both frozen variants. Video Cut s
 
 ### Windows checkpoint — milestone 39
 Stage 38 hosted 49134228424 passed 217/217, both frozen variants. Video Cut adds independent FFplay A/V audition of selected frame or interval, selectable audio track, exact frame preserved/redecoded, approximate external seek only. Four regression tests pending. Physical audible playback not verified; no public full bundle, AI activation or Android.
+
+### Windows checkpoint — milestone 40
+Stage 39 hosted 49184346891 passed 221/221 and both frozen variants. Added 224-file generated real-video collection benchmark with cold/warm duplicate analysis, labeled ground truth, accuracy, throughput, subprocess/cache metrics and unchanged source verification. Separate Windows CI benchmark and four regression tests pending. No actual large-corpus result or physical PC measurement yet; no release/APK/AI activation.
