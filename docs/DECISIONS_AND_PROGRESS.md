@@ -167,3 +167,6 @@ Stage 38 hosted 49134228424 passed 217/217, both frozen variants. Video Cut adds
 
 ### Windows checkpoint — milestone 40
 Stage 39 hosted 49184346891 passed 221/221 and both frozen variants. Added 224-file generated real-video collection benchmark with cold/warm duplicate analysis, labeled ground truth, accuracy, throughput, subprocess/cache metrics and unchanged source verification. Separate Windows CI benchmark and four regression tests pending. No actual large-corpus result or physical PC measurement yet; no release/APK/AI activation.
+
+### Windows checkpoint — milestone 41
+Stage 40 native 225/225 and both frozen variants passed. Generated-video benchmark 49434341619: 123/128 true pairs, zero false positives, five misses; 125.396 s cold / 28.391 s warm, 960/0 decodes, unchanged originals. Optimized exact-equivalent luminance arithmetic; isolated Linux microbenchmark ~3.74x for that calculation only. Added equivalence regression and missed-family diagnostics; native suite and repeated collection benchmark pending. No target-PC performance claim.

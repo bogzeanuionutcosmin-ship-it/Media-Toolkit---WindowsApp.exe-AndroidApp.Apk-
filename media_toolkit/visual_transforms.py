@@ -13,18 +13,24 @@ ORIENTATIONS=('flip-h','flip-v','rotate-90','rotate-180','rotate-270','transpose
 CROPS={'Rapid':('crop-3',),'Medie':('crop-2','crop-3'),'Strict':('crop-2','crop-3','crop-4','crop-5')}
 
 
+# Identical integer luminance calculation, with channel sums in native
+# byte iteration instead of repeated Python pixel arithmetic. Keep the
+# single floor division after all nine pixels; do not round per pixel.
+_TILE_STARTS=tuple((y*3*SIDE+x*3)*3 for y in range(9) for x in range(9))
+_ROW_BYTES=SIDE*3
+
+
+def tile_luminance(rgb):
+    gray=[]
+    for j in _TILE_STARTS:
+        tile=rgb[j:j+9]+rgb[j+_ROW_BYTES:j+_ROW_BYTES+9]+rgb[j+2*_ROW_BYTES:j+2*_ROW_BYTES+9]
+        gray.append((77*sum(tile[::3])+150*sum(tile[1::3])+29*sum(tile[2::3]))//(9*256))
+    return gray
+
+
 def sample(t,rgb):
     if len(rgb)!=RGB_BYTES:return None
-    gray=[]
-    for y in range(9):
-        for x in range(9):
-            value=0
-            for dy in range(3):
-                for dx in range(3):
-                    j=((y*3+dy)*SIDE+x*3+dx)*3
-                    value+=77*rgb[j]+150*rgb[j+1]+29*rgb[j+2]
-            gray.append(value//(9*256))
-    s=signature(gray)
+    s=signature(tile_luminance(rgb))
     return (t,*s,rgb) if s is not None else None
 
 

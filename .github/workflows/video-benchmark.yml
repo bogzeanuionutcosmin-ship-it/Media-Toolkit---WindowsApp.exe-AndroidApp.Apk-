@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'tools/benchmark_video_duplicates.py'
+      - 'media_toolkit/visual_transforms.py'
+      - 'media_toolkit/duplicate_plan.py'
+      - 'media_toolkit/similarity.py'
       - '.github/workflows/video-benchmark.yml'
   workflow_dispatch:
 permissions:

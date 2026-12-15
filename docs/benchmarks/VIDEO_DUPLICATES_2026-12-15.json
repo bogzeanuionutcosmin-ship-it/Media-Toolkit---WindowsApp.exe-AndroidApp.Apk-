@@ -1,0 +1,41 @@
+{
+  "run_id": 49434341619,
+  "commit": "f108b2f7a79b9ac379447cdde2accb19cca19f2b",
+  "scope": "Windows CI generated synthetic media only",
+  "files": 224,
+  "families": 128,
+  "input_bytes": 5547381,
+  "fixture_seconds": 4,
+  "fixture_fps": 12,
+  "level": "Rapid",
+  "profile": "Echilibrat",
+  "generation_seconds": 37.883,
+  "cold": {
+    "seconds": 125.396,
+    "expected_pairs": 128,
+    "true_positive_pairs": 123,
+    "false_positive_pairs": 0,
+    "false_negative_pairs": 5,
+    "precision": 1,
+    "recall": 0.9609375,
+    "visual_decode_calls": 960,
+    "probe_calls": 192,
+    "cache_hits": 0,
+    "cache_misses": 192
+  },
+  "warm": {
+    "seconds": 28.391,
+    "expected_pairs": 128,
+    "true_positive_pairs": 123,
+    "false_positive_pairs": 0,
+    "false_negative_pairs": 5,
+    "precision": 1,
+    "recall": 0.9609375,
+    "visual_decode_calls": 0,
+    "probe_calls": 0,
+    "cache_hits": 192,
+    "cache_misses": 0
+  },
+  "originals_unchanged": true,
+  "no_mutation_journal": true
+}

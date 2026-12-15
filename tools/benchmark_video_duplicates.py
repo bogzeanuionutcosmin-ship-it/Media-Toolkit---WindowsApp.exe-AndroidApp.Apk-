@@ -88,21 +88,30 @@ def pair_count(n):
 def score_groups(truth, rows):
     """Score proposed groups by known family, no quadratic pair enumeration."""
     known=Counter(truth.values());expected=sum(pair_count(n) for n in known.values())
+    members_by_group=Counter();matched_by_family=Counter();unmatched_states=Counter()
     proposed=Counter();intersection=Counter();seen=set();categories=Counter()
     for name,group,category,status in rows:
         if name not in truth or name in seen:raise ValueError('Unexpected or duplicate plan row')
         seen.add(name);categories[(category,status)]+=1
         if category in ('exact','probable') and status=='planned':
             proposed[group]+=1;intersection[(group,truth[name])]+=1
+        elif known[truth[name]]>1:
+            unmatched_states[(category,status)]+=1
     if seen!=set(truth):raise ValueError('Incomplete plan inventory')
     predicted=sum(pair_count(n) for n in proposed.values())
     true=sum(pair_count(n) for n in intersection.values())
+    for (group,family),n in intersection.items():
+        members_by_group[group]+=1
+        matched_by_family[family]+=pair_count(n)
+    misses=[{'family':family,'expected_pairs':pair_count(n),'matched_pairs':matched_by_family[family]}
+            for family,n in sorted(known.items()) if matched_by_family[family]<pair_count(n)]
     return {'expected_pairs':expected,'proposed_pairs':predicted,'true_positive_pairs':true,
             'false_positive_pairs':predicted-true,'false_negative_pairs':expected-true,
             'precision':true/predicted if predicted else None,
             'recall':true/expected if expected else None,
-            'cross_family_groups':sum(1 for g,n in proposed.items()
-                                      if n and sum(1 for h,_ in intersection if h==g)>1),
+            'cross_family_groups':sum(n>1 for n in members_by_group.values()),
+            'missed_families':misses,
+            'ungrouped_duplicate_members_by_state':{f'{c}:{s}':n for (c,s),n in sorted(unmatched_states.items())},
             'categories':{f'{c}:{s}':n for (c,s),n in sorted(categories.items())}}
 
 

@@ -9,6 +9,8 @@ from media_toolkit.duplicate_plan import (candidate_hints, compare_candidate,
     full_duplicates, strong_match)
 from media_toolkit.visual_transforms import (sample, transform_rgb, sequence, paired_keys,
     plain_keys, variants, ORIENTATIONS, RGB_BYTES, masked_corner_keys, corner_pixels)
+from media_toolkit.visual_transforms import tile_luminance
+from media_toolkit.similarity import signature
 from media_toolkit.engine import ffmpeg
 from media_toolkit.files import Journal
 from test_core import context
@@ -20,6 +22,24 @@ def fingerprint(seed):
 
 
 class TransformRules(unittest.TestCase):
+    def test_tile_luminance_exact_reference(self):
+        rng=random.Random(92173)
+        frames=[bytes([v])*RGB_BYTES for v in (0,1,127,254,255)]
+        frames.extend(rng.randbytes(RGB_BYTES) for _ in range(64))
+        for rgb in frames:
+            expected=[]
+            for y in range(9):
+                for x in range(9):
+                    value=0
+                    for dy in range(3):
+                        for dx in range(3):
+                            j=((y*3+dy)*27+x*3+dx)*3
+                            value+=77*rgb[j]+150*rgb[j+1]+29*rgb[j+2]
+                    expected.append(value//2304)
+            self.assertEqual(tile_luminance(rgb),expected)
+            sig=signature(expected)
+            self.assertEqual(sample(1.25,rgb),(1.25,*sig,rgb) if sig is not None else None)
+
     def test_orientation_inverse_and_color_negative(self):
         src=fingerprint(721)
         for name,inverse in [('rotate-90','rotate-270'),('flip-h','flip-h'),('transpose','transpose'),
