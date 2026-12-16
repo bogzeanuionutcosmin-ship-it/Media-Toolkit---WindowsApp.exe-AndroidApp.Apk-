@@ -66,12 +66,19 @@ class FolderActions:
         if not mapped:raise ValueError('Folder mutat în siguranță; asocierea tastă s-a schimbat. Verifică destinațiile.')
 
     def _finish_folder_undo(self,op,key,kind,src,dst):
+        mappings=self.destinations()
+        renamed=[other for other,raw in mappings if kind=='folder-rename' and same_path(raw,dst)]
+        restored=[other for other,raw in mappings if same_path(raw,src)]
         row=self.db.execute('SELECT path FROM destinations WHERE key=?',(key,)).fetchone()
-        collision=any(other!=key and same_path(raw,src) for other,raw in self.destinations())
-        if key in self.shortcuts().values():mapped=False
-        elif row and same_path(row[0],src):mapped=True
-        elif not collision and (row is None or kind=='folder-rename' and same_path(row[0],dst)):
-            self.db.execute('INSERT INTO destinations(key,path) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET path=excluded.path',(key,src));mapped=True
+        # A renamed folder may have received a different shortcut since the
+        # operation. Follow its registered destination, not an old key that
+        # could now belong to an unrelated folder. Never steal another key.
+        if len(renamed)==1 and not restored and renamed[0] not in self.shortcuts().values():
+            self.db.execute('UPDATE destinations SET path=? WHERE key=?',(src,renamed[0]));mapped=True
+        elif not renamed and len(restored)==1:
+            mapped=True
+        elif not renamed and not restored and row is None and key not in self.shortcuts().values():
+            self.db.execute('INSERT INTO destinations(key,path) VALUES(?,?)',(key,src));mapped=True
         else:mapped=False
         self.db.execute('UPDATE folder_actions SET state=? WHERE op=?',('undone' if mapped else 'undo_mapping_conflict',op))
         self.db.execute('DELETE FROM folder_intent');self.db.commit()

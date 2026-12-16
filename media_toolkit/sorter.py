@@ -150,6 +150,22 @@ class SortSession(FolderActions):
         if create:path.mkdir(parents=False,exist_ok=False)
         direct_directory_identity(path)
         self.db.execute('INSERT INTO destinations VALUES(?,?)',(key,str(path)));self.db.commit()
+    def reassign_destination(self,old,new,ctx):
+        """Change only a saved keyboard mapping, never a media path."""
+        old,new=self._key(old),self._key(new)
+        ctx.check();self.recover(ctx);self.recover_folders(ctx)
+        row=self.db.execute('SELECT path FROM destinations WHERE key=?',(old,)).fetchone()
+        if row is None:raise ValueError('Tastă fără destinație')
+        if new in self.shortcuts().values():raise ValueError('Tastă rezervată pentru acțiunile Sorter')
+        if old==new:return 'Tasta este deja asociată.'
+        if self.db.execute('SELECT 1 FROM destinations WHERE key=?',(new,)).fetchone():
+            raise ValueError('Noua tastă este deja asociată unui folder')
+        direct_directory_identity(row[0]);ctx.check()
+        with self.db:
+            changed=self.db.execute('UPDATE destinations SET key=? WHERE key=? AND path=?',(new,old,row[0]))
+            if changed.rowcount!=1:raise ValueError('Asocierea s-a schimbat; reîncarcă sesiunea')
+        return f'Tasta {old.upper()} schimbată în {new.upper()}; nicio mutare.'
+
     def remove_destination(self,key):self.db.execute('DELETE FROM destinations WHERE key=?',(key,));self.db.commit()
     def _change_state(self,item,status,op=None):
         previous=self.db.execute('SELECT state FROM items WHERE id=?',(item,)).fetchone()

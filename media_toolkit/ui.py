@@ -316,6 +316,15 @@ class App(tk.Tk):
             if k in current['keys'] and messagebox.askyesno('Elimină asociere','Elimină tasta din sesiune, fără a șterge folderul sau fișierele?'):
                 enqueue(lambda session,ctx:session.remove_destination(k))
         ttk.Button(right,text='Elimină asociere tastă (nu folder)',command=unlink_target).pack(fill='x')
+        def reassign_target():
+            if current['busy'] or not current['root']:return
+            old=key.get().strip().lower()
+            if old not in current['keys']:
+                messagebox.showwarning('Taste','Introdu tasta actuală a folderului.');return
+            new=simpledialog.askstring('Schimbă tasta folderului',f'Noua tastă pentru {old.upper()} (literă sau cifră):',parent=self)
+            if new is not None:
+                enqueue(lambda session,ctx:session.reassign_destination(old,new,ctx))
+        ttk.Button(right,text='Schimbă tasta folderului',command=reassign_target).pack(fill='x')
         def rename_target():
             k=key.get().strip().lower();name=folder.get().strip()
             if k in current['keys'] and name:

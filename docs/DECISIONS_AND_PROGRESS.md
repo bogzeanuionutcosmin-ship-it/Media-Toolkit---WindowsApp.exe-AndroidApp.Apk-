@@ -214,3 +214,6 @@ Stage 52 native 271/271 and both frozen variants green. Local synthetic Full HD 
 
 ### Windows checkpoint — milestone 54
 Stage 53 native 275/275, Full HD regression and frozen variants passed. Exact-only grouping now requires streamed full-family SHA-256 preflight, stops remainder after conflict, reports held/partial groups. Three new tests pending. Additional I/O for exact members; post-preflight races remain possible. Target acceptance not yet performed.
+
+### Windows checkpoint — milestone 55
+Stage 54 native 278/278. Sorter destination shortcut reassignment implemented with persistent mapping, conflict checks and rename Undo preserving changed keys. Four new tests pending native CI. No target acceptance yet.

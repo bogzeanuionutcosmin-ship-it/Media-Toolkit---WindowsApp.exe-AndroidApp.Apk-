@@ -12,6 +12,51 @@ class SorterSettings(unittest.TestCase):
         self.temp=TemporaryDirectory();self.root=Path(self.temp.name)/'source';self.root.mkdir()
         self.state=self.root.parent/'state';self.file=self.root/'one.jpg';self.file.write_bytes(b'one')
     def tearDown(self):self.temp.cleanup()
+    def test_reassign_destination_persists_without_media_mutation(self):
+        target=self.root/'target'
+        with SortSession(self.state,self.root) as s:
+            s.load(context());s.add_destination('a',target,True)
+            s.reassign_destination('A','7',context())
+            self.assertEqual(s.destinations(),[('7',str(target))])
+            self.assertEqual(s.totals(),(1,0));self.assertEqual(self.file.read_bytes(),b'one')
+        with SortSession(self.state,self.root) as s:
+            s.load(context());self.assertEqual(s.destinations(),[('7',str(target))])
+            with self.assertRaises(ValueError):s.apply(s.current()[0],'a',context())
+            s.apply(s.current()[0],'7',context());s.undo(context(),'move')
+            self.assertEqual(self.file.read_bytes(),b'one')
+
+    def test_reassign_rejects_reserved_occupied_invalid_or_missing(self):
+        with SortSession(self.state,self.root) as s:
+            s.load(context());s.add_destination('a',self.root/'a',True);s.add_destination('b',self.root/'b',True)
+            before=s.destinations()
+            for old,new in (('a','s'),('a','b'),('a','xx'),('q','5')):
+                with self.assertRaises(ValueError):s.reassign_destination(old,new,context())
+                self.assertEqual(s.destinations(),before)
+            s.reassign_destination('a','a',context())
+            self.assertEqual(s.destinations(),before)
+
+    def test_rename_undo_preserves_new_key_and_unrelated_old_key(self):
+        with SortSession(self.state,self.root) as s:
+            s.load(context());s.add_destination('a',self.root/'a',True)
+            (self.root/'a'/'keep').write_bytes(b'keep')
+            s.rename_folder('a','renamed',context());s.reassign_destination('a','b',context())
+            s.add_destination('a',self.root/'unrelated',True)
+            s.undo_folder(context())
+            self.assertEqual(s.destinations(),[('a',str(self.root/'unrelated')),('b',str(self.root/'a'))])
+            self.assertEqual((self.root/'a'/'keep').read_bytes(),b'keep')
+            self.assertFalse((self.root/'renamed').exists())
+
+    def test_reassigned_key_survives_global_undo_chain(self):
+        from media_toolkit.files import Journal
+        with SortSession(self.state,self.root) as s:
+            s.load(context());s.add_destination('a',self.root/'a',True)
+            s.rename_folder('a','b',context());s.rename_folder('a','c',context())
+            s.reassign_destination('a','9',context())
+        with Journal(self.state/'journal.sqlite3') as journal:
+            journal.undo(context());journal.undo(context())
+        with SortSession(self.state,self.root) as s:
+            s.load(context());self.assertEqual(s.destinations(),[('9',str(self.root/'a'))])
+
     def test_customize_persist_and_reuse_default_keys(self):
         other=self.root/'two.jpg';other.write_bytes(b'two')
         with SortSession(self.state,self.root) as s:
