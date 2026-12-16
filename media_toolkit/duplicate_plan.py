@@ -166,6 +166,22 @@ def candidate_hints(db,sig,transformed,ctx,dense=False,review_keys=None):
     return hints,False
 
 
+def retrieve_candidates(db,sig,transformed,ctx,dense=False,review_keys=None):
+    """Retry a saturated small-collection search using paired keys only.
+
+    The original saturation flag is deliberately retained. A recovered
+    candidate is evidence for review, not permission to move automatically.
+    At most two bounded searches; do not broaden an already-dense search.
+    """
+    hints,saturated=candidate_hints(db,sig,transformed,ctx,dense,review_keys)
+    if not saturated:return hints,False,False
+    if dense:return {},True,False
+    ctx.check()
+    recovered,overflow=candidate_hints(db,sig,transformed,ctx,True,review_keys)
+    if overflow:return {},True,False
+    return recovered,True,True
+
+
 def compare_candidate(sig,previous,transformed,hints,kind,level,ctx):
     # Preserve the stricter direct comparison, then check only transformations
     # supported by index hits, never arbitrary per-frame orientation changes.
@@ -305,14 +321,20 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
             db.execute('UPDATE details SET pixels=?,duration=?,fps=?,rate=? WHERE rep=?',(pixels,duration,fps,rate,item))
             transformed=variants(sig,level,ctx)
             review_keys=masked_corner_keys(sig,level,ctx)
-            candidates,saturated=candidate_hints(db,sig,transformed,ctx,dense=reps>512,review_keys=review_keys)
+            candidates,saturated,recovered=retrieve_candidates(db,sig,transformed,ctx,dense=reps>512,review_keys=review_keys)
             if saturated:db.execute('UPDATE details SET saturated=1 WHERE id=?',(item,))
             for candidate,hints in sorted(candidates.items()):
                 ctx.check()
                 previous=[(t,int(h,16),m,sp,rgb) for t,h,m,sp,rgb in db.execute(
                     'SELECT t,h,mean,spread,rgb FROM frames WHERE item=? ORDER BY t',(candidate,))]
                 evidence=compare_candidate(sig,previous,transformed,hints,kind,level,ctx)
-                if evidence:db.execute('INSERT INTO edges VALUES(?,?,?,?)',(candidate,item,*evidence))
+                if evidence:
+                    if recovered:
+                        # Even a strong visual match cannot overcome an
+                        # incomplete original search. Keep review evidence only.
+                        if not evidence[0]:continue
+                        evidence=(0,'review:saturated:'+evidence[1])
+                    db.execute('INSERT INTO edges VALUES(?,?,?,?)',(candidate,item,*evidence))
             for t,h,m,sp,rgb in sig:
                 db.execute('INSERT INTO frames VALUES(?,?,?,?,?,?)',(item,t,f'{h:032x}',m,sp,rgb))
             if reps<=512:
@@ -385,7 +407,10 @@ def plan_moves(index, plan, root, kind, ctx):
                     # Unresolved probable edges/index saturation: leave untouched.
                     uncertain=saturated or db.execute('SELECT 1 FROM edges WHERE a=? OR b=? LIMIT 1',(item,item)).fetchone()
                     if uncertain:
-                        error='Candidat ambiguu sau index saturat; nicio mutare automată'
+                        if saturated:
+                            error='Index candidați saturat; nicio mutare automată'
+                        else:
+                            error='Candidat ambiguu; nicio mutare automată'
                     elif re.fullmatch(rf'{prefix}\d+',src.stem,re.IGNORECASE):
                         category='unique';status='unchanged'
                     else:

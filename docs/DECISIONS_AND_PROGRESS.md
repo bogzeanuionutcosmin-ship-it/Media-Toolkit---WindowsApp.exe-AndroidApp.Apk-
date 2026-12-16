@@ -182,3 +182,6 @@ Stage 43 native 233/233; six-fixture Windows batch experiment 30/30 exact. Lates
 
 ### Windows checkpoint — milestone 45
 Stage 44 238/238 native; paired collection 960/960 equal, 960→192 calls, 73.179→14.617 s sampling-only. Production bounded short H264 MP4 batch path enabled for conservative metadata subset; independent fallback, same grouping safety, cache version 3 and per-plan sampling counters. Five tests and production benchmark pending. No guarantee of arbitrary media equivalence or target hardware speed. No AI/APK/public release.
+
+### Windows checkpoint — milestone 46
+Stage 45 native 243/243, both frozen variants green; benchmark still running at checkpoint. Bounded second lookup after sparse saturation, paired bands only, recovered strong evidence review-only with original saturation retained. Diagnostics for held reasons/missed-family members. Four tests pending. No claim of recovered automatic pairs or speed gain; no AI/APK/public release.
