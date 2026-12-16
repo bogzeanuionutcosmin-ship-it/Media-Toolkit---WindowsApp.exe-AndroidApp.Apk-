@@ -26,6 +26,7 @@ from .intro import scan_intros, apply_intro_plan
 from .converter import FORMATS, QUALITY, Options
 from .conversion_queue import ConversionQueue
 from .diagnostics import doctor_report
+from .target_load import target_load_report
 
 MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Photo','Identificare fotografii duplicate'),
            ('Media Sorter','Sortare prin previzualizare'),('Video Converter','Conversie video'),
@@ -73,7 +74,9 @@ class App(tk.Tk):
 
     def home(self):
         self.clear(); ttk.Label(self.body,text='Alege modulul',style='Subtitle.TLabel').grid(row=0,column=0,sticky='w',pady=8)
-        ttk.Button(self.body,text='Diagnostic PC / FFmpeg',command=lambda:self.submit('Diagnostic PC',lambda ctx:doctor_report(self.state_dir,ctx))).grid(row=0,column=1,sticky='e',pady=8)
+        tools=ttk.Frame(self.body);tools.grid(row=0,column=1,sticky='e',pady=8)
+        ttk.Button(tools,text='Diagnostic PC',command=lambda:self.submit('Diagnostic PC',lambda ctx:doctor_report(self.state_dir,ctx))).pack(side='left')
+        ttk.Button(tools,text='Test sarcină Full HD',command=lambda:self.submit('Test sarcină PC',lambda ctx:target_load_report(self.state_dir,ctx))).pack(side='left',padx=(4,0))
         for i,(name,desc) in enumerate(MODULES):
             box=ttk.Frame(self.body,padding=7,relief='ridge'); box.grid(row=1+i//2,column=i%2,sticky='nsew',padx=4,pady=4)
             ttk.Button(box,text=name,command=lambda n=name:self.open_module(n)).pack(fill='x')

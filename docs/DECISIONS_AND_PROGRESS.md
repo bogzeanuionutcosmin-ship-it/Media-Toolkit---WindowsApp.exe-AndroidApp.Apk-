@@ -208,3 +208,6 @@ Proprietarul precizează: «Fa aplicatia doar pentru pc-ul meu» și «Nu o voi 
 
 ### Windows checkpoint — milestone 52
 Personal-PC focus: common tool adapter uses bounded child process wait rather than unconditional sleep; preserves cancellation/checks and deadline. Four new regressions pending CI; no speed claim before measurement. Previous verified native suite 264/264, scalar-dispatch and personal-scope validation still running at start. Target hardware acceptance remains open.
+
+### Windows checkpoint — milestone 53
+Stage 52 native 271/271 and both frozen variants green. Local synthetic Full HD target workload, UI/CLI, CPU/RAM samples, time and verified frame count, no personal media/network; four tests pending. Foreground playback must be observed manually on owner's PC; no claim of actual target acceptance. No public release/AI/APK.

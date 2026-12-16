@@ -19,7 +19,7 @@ def main(args=None):
     if len(args)==3 and args[0]=='--thumbnail-probe':
         from .thumbnail import child_probe
         child_probe(args[1],args[2]);return 0
-    if len(args) in (2,3) and args[0] in ('--doctor','--acceptance'):
+    if len(args) in (2,3) and args[0] in ('--doctor','--acceptance','--target-load'):
         from threading import Event
         from .jobs import Context,PROFILES,runtime_profile
         from .diagnostics import run_diagnostics
@@ -29,6 +29,9 @@ def main(args=None):
             if args[0]=='--acceptance':
                 from .acceptance import run_acceptance
                 action=run_acceptance
+            elif args[0]=='--target-load':
+                from .target_load import run_target_load
+                action=run_target_load
             else:action=run_diagnostics
             report=action(args[1],Context(Event(),lambda *_:None,runtime_profile(PROFILES[profile]),adaptive=True))
             return 0 if report['ready'] else 2
