@@ -1,6 +1,7 @@
-"""Read-only verification of the development bundle's declared SHA-256 files."""
+"""Read-only integrity verification of the development bundle."""
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
@@ -18,15 +19,54 @@ def _plain(path, directory=False):
     return info
 
 
-def verify_package(root):
+def _identity(info):
+    return info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns
+
+
+def _check_inventory(root,expected,directories):
+    """Check all files and directories without following redirected entries.
+
+    Bounded stack: only declared directory prefixes may be visited.
+    The manifest itself is the one permitted undeclared file.
+    """
+    pending=[(root,'')]
+    actual=set()
+    seen_dirs=set()
+    while pending:
+        directory,prefix=pending.pop()
+        _plain(directory,True)
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                rel=prefix+entry.name
+                key=rel.casefold()
+                path=Path(entry.path)
+                info=path.lstat()
+                if stat.S_ISDIR(info.st_mode):
+                    _plain(path,True)
+                    if key not in directories or key in seen_dirs:
+                        raise ValueError(f'Director suplimentar sau duplicat: {rel}')
+                    seen_dirs.add(key)
+                    pending.append((path,rel+'/'))
+                else:
+                    _plain(path)
+                    if key not in expected or key in actual:
+                        raise ValueError(f'Fișier suplimentar sau duplicat: {rel}')
+                    actual.add(key)
+    if actual!=expected or seen_dirs!=directories:
+        raise ValueError('Inventarul pachetului s-a schimbat în timpul verificării')
+
+
+def verify_package(root,*,strict=False):
     """Return number of verified files; never execute them or alter the bundle.
 
-    This checks a local unsigned manifest, not authenticity or extra files.
+    Strict mode also checks the actual inventory; neither mode authenticates
+    an unsigned manifest or reserves the bundle against subsequent changes.
     """
     root = Path(root).absolute()
-    _plain(root, True)
+    for directory in (root,*root.parents):
+        _plain(directory,True)
     manifest = root / 'manifest.sha256.json'
-    _plain(manifest)
+    manifest_before=_identity(_plain(manifest))
     with manifest.open('rb') as stream:
         raw = stream.read(MAX_MANIFEST + 1)
     if len(raw) > MAX_MANIFEST:
@@ -37,7 +77,7 @@ def verify_package(root):
     rows = data.get('files')
     if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_FILES:
         raise ValueError('Inventar invalid')
-    seen = set()
+    seen = set();directories=set()
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError('Intrare invalidă')
@@ -49,7 +89,14 @@ def verify_package(root):
             raise ValueError('Cale invalidă în manifest')
         if PurePosixPath(name).is_absolute() or name.casefold() in seen or name.casefold() == manifest.name.casefold():
             raise ValueError('Cale duplicată sau invalidă')
+        # Windows device aliases are not ordinary package paths, even with
+        # extensions. Reject them on every platform for portable manifests.
+        if any(re.fullmatch(r'(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])',p.split('.')[0].rstrip(' '),re.I) for p in parts):
+            raise ValueError('Nume de dispozitiv Windows în manifest')
         seen.add(name.casefold())
+        if strict:
+            for i in range(1,len(parts)):
+                directories.add('/'.join(parts[:i]).casefold())
         path = root
         for part in parts[:-1]:
             path /= part
@@ -71,4 +118,8 @@ def verify_package(root):
         required = {'tools/ffmpeg.exe','tools/ffprobe.exe','tools/ffplay.exe'}
         if not required.issubset(seen):
             raise ValueError('Runtime FFmpeg incomplet în manifest')
+    if strict:
+        _check_inventory(root,seen|{manifest.name.casefold()},directories)
+    if _identity(_plain(manifest))!=manifest_before:
+        raise ValueError('Manifest schimbat în timpul verificării')
     return len(seen)

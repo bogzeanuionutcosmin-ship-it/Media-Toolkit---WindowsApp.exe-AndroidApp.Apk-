@@ -7,11 +7,11 @@ def main(args=None):
     if not args:
         from .ui import main as gui
         gui();return 0
-    if len(args)==2 and args[0]=='--verify-package':
+    if len(args)==2 and args[0] in ('--verify-package','--verify-package-strict'):
         from .package_verify import verify_package
         try:
-            count=verify_package(args[1])
-            if sys.stdout is not None:print(f'Package integrity PASS: {count} declared files')
+            count=verify_package(args[1],strict=args[0]=='--verify-package-strict')
+            if sys.stdout is not None:print(f'Package integrity PASS: {count} declared files'+(' (strict inventory)' if args[0]=='--verify-package-strict' else ''))
             return 0
         except Exception as e:
             if sys.stderr is not None:print(str(e),file=sys.stderr)

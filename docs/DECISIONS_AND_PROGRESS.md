@@ -191,3 +191,6 @@ Stage 46 native 247/247 and frozen variants passed. Stage 45 cold benchmark 73.9
 
 ### Windows checkpoint — milestone 48
 Read-only in-app duplicate review of saved plans, bounded 50-pair pages, ambiguous/all filter, two hash-verified still previews, source scope and stale row checks. Five backend tests and expanded native screen smoke. No promotion or mutation. Stage 47 workflows were running at start; native validation pending. Windows first, AI disabled, no public release/APK.
+
+### Windows checkpoint — milestone 49
+Stage 48 native 255/255; generated collection 128/128 pairs, zero false positives/misses, 105.200/62.617 s, 960/960 paired RGB. Strict package inventory verifier and build gate, additional files/dirs rejected, five new tests pending native CI. Unsigned development package only; licensing, distribution and target PC acceptance remain open. No AI/APK.

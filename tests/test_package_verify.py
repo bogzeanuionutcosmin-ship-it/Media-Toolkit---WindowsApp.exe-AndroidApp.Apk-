@@ -19,6 +19,37 @@ class PackageVerification(unittest.TestCase):
     def test_valid_and_extra_file_not_verified(self):
         (self.root / 'extra.txt').write_bytes(b'extra')
         self.assertEqual(verify_package(self.root), 1)
+    def test_strict_inventory_accepts_nested_files_and_manifest(self):
+        nested=self.root/'tools'/'local';nested.mkdir(parents=True)
+        p=nested/'codec.dll';p.write_bytes(b'codec')
+        self.rows.append({'path':'tools/local/codec.dll','bytes':5,'sha256':hashlib.sha256(b'codec').hexdigest()})
+        self.write_manifest()
+        self.assertEqual(verify_package(self.root,strict=True),2)
+        (nested/'unexpected.dll').write_bytes(b'extra')
+        with self.assertRaisesRegex(ValueError,'suplimentar'):verify_package(self.root,strict=True)
+        self.assertEqual(verify_package(self.root),2)
+
+    def test_strict_rejects_unexpected_empty_directory(self):
+        (self.root/'unexpected').mkdir()
+        with self.assertRaisesRegex(ValueError,'Director suplimentar'):verify_package(self.root,strict=True)
+
+    def test_strict_rejects_unlisted_executable(self):
+        (self.root/'ffmpeg.exe').write_bytes(b'extra')
+        with self.assertRaisesRegex(ValueError,'Fișier suplimentar'):verify_package(self.root,strict=True)
+
+    def test_reject_device_aliases(self):
+        for name in ('NUL.txt','aux.dll','COM1.exe','LPT².dat','dir/CON'):
+            self.rows.append(dict(self.rows[0],path=name));self.write_manifest()
+            try:
+                with self.assertRaisesRegex(ValueError,'dispozitiv'):verify_package(self.root)
+            finally:self.rows.pop()
+
+    def test_strict_cli_exit_code(self):
+        from media_toolkit.entrypoint import main
+        self.assertEqual(main(['--verify-package-strict',str(self.root)]),0)
+        (self.root/'extra.dll').write_bytes(b'extra')
+        self.assertEqual(main(['--verify-package-strict',str(self.root)]),2)
+
     def test_same_size_tampering_and_missing_file(self):
         self.exe.write_bytes(b'changed')
         with self.assertRaises(ValueError): verify_package(self.root)

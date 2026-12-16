@@ -71,3 +71,7 @@ powershell -NoProfile -File tools/build-windows-dev.ps1 -FFmpegBin 'C:\FFmpeg\bi
 ```
 
 Rezultatul privat se găsește în dist/MediaToolkit. Testele EXE rulează cu PATH redus la directoarele Windows și verifică explicit că toate cele trei instrumente provin din folderul tools. Manifestul consemnează includerea runtime-ului și hash-urile. CI păstrează artefactul obișnuit fără FFmpeg, apoi verifică separat un build privat cu runtime-ul instalat pentru teste; nu încarcă acel pachet cu binarele FFmpeg. Pachetul privat nu este un release autorizat pentru redistribuire. Notificările/licențele, sursa corespunzătoare pentru FFmpeg și bibliotecile incluse, compatibilitatea CPU/Windows și condițiile de distribuție trebuie verificate înainte de publicare. Vezi https://ffmpeg.org/legal.html și https://ffmpeg.org/doxygen/trunk/md_LICENSE.html.
+
+### Verificare strictă înainte de distribuție
+
+Constructorul folosește acum `python -m media_toolkit --verify-package-strict <folder>` pentru pachetul curat: verifică atât hash-urile și dimensiunile, cât și inventarul exact de fișiere și directoarele declarate implicit. Manifestul însuși este singura excepție de fișier. Refuză DLL-uri/executabile suplimentare, directoare neprevăzute și căi redirecționate. Modul obișnuit `--verify-package` rămâne potrivit pentru un pachet de dezvoltare în care utilizatorul adaugă manual instrumente. Verificarea strictă nu înlocuiește semnarea/autenticitatea, analiza licențelor sau validarea compatibilității; nu protejează împotriva modificărilor ulterioare.
