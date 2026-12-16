@@ -136,7 +136,11 @@ def scan(root,state,truth,level,profile):
         score=score_groups(truth,((Path(src).name,group,category,status)
                      for src,group,category,status in db.execute('SELECT src,family,category,status FROM moves')))
         edge_counts=dict(db.execute('SELECT strong,COUNT(*) FROM candidates GROUP BY strong'))
-        recovered=db.execute("SELECT COUNT(*) FROM candidates WHERE strong=0 AND evidence LIKE 'review:saturated:%'").fetchone()[0]
+        recovered=0;recovered_same_family=0
+        for source,candidate in db.execute("SELECT source,candidate FROM candidates WHERE strong=0 AND evidence LIKE 'review:saturated:%'"):
+            recovered+=1
+            if truth[Path(source).name]==truth[Path(candidate).name]:
+                recovered_same_family+=1
         held_reasons=dict(db.execute("SELECT error,COUNT(*) FROM moves WHERE status='held' GROUP BY error"))
         missed_ids={row['family'] for row in score['missed_families']}
         missed_details=[]
@@ -153,7 +157,8 @@ def scan(root,state,truth,level,profile):
                  sampling_independent=int(info.get('sampling_independent','0')),
                  cache_hits=int(info.get('cache_hits','0')),cache_misses=int(info.get('cache_misses','0')),
                  strong_edges=edge_counts.get(1,0),review_edges=edge_counts.get(0,0),scan_errors=errors,
-                 saturation_review_edges=recovered,held_reasons=held_reasons,
+                 saturation_review_edges=recovered,saturation_review_same_family=recovered_same_family,
+                 saturation_review_cross_family=recovered-recovered_same_family,held_reasons=held_reasons,
                  missed_family_members=missed_details)
     if (state/'journal.sqlite3').exists():raise RuntimeError('Unexpected mutation journal in read-only benchmark')
     return score

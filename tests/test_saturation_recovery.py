@@ -46,6 +46,35 @@ class SaturationRecovery(unittest.TestCase):
             self.assertEqual(dp.retrieve_candidates(db,sig,{},context()),({},True,False))
             self.assertEqual(search.call_count,2)
 
+    def test_small_collection_can_retrieve_every_indexed_candidate(self):
+        db=self.database();sig=[fingerprint(4)]
+        band,value=next(iter(plain_keys(sig)))
+        db.executemany('INSERT INTO bands VALUES(?,?,?)',((band,value,i) for i in range(1,513)))
+        self.assertEqual(dp.candidate_limit(512),512)
+        self.assertEqual(dp.candidate_limit(513),128)
+        hints,saturated,recovered=dp.retrieve_candidates(db,sig,{},context(),limit=dp.candidate_limit(512))
+        self.assertFalse(saturated);self.assertFalse(recovered)
+        self.assertEqual(set(hints),set(range(1,513)))
+        self.assertTrue(all(h=={('plain','plain')} for h in hints.values()))
+        db.execute('INSERT INTO bands VALUES(?,?,?)',(band,value,513))
+        _,saturated,_=dp.retrieve_candidates(db,sig,{},context(),limit=512)
+        self.assertTrue(saturated)
+
+    def test_large_candidate_limit_cannot_be_used_in_dense_search(self):
+        db=self.database();sig=[fingerprint(4)]
+        for limit in (0,513,128.0):
+            with self.assertRaises(ValueError):dp.candidate_hints(db,sig,{},context(),limit=limit)
+        with self.assertRaises(ValueError):dp.candidate_hints(db,sig,{},context(),dense=True,limit=512)
+
+    def test_small_collection_limit_covers_transformed_lookup(self):
+        db=self.database();sig=[fingerprint(4)];transformed=[fingerprint(5)]
+        db.executemany('INSERT INTO transform_bands VALUES(?,?,?,?)',
+            (('plain',band,value,i) for band,value in paired_keys(transformed) for i in range(1,201)))
+        hints,saturated=dp.candidate_hints(db,sig,{'flip-h':transformed},context(),limit=512)
+        self.assertFalse(saturated)
+        self.assertEqual(set(hints),set(range(1,201)))
+        self.assertTrue(all(('left','flip-h') in h for h in hints.values()))
+
     def test_non_saturated_path_unchanged(self):
         db=self.database();sig=[fingerprint(4)]
         db.executemany('INSERT INTO transform_bands VALUES(?,?,?,?)',

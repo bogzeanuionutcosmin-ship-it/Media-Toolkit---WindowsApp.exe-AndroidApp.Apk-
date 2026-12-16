@@ -127,19 +127,29 @@ def strong_match(left, right, kind, level, frame_check=None):
     return False
 
 
-def candidate_hints(db,sig,transformed,ctx,dense=False,review_keys=None):
+SMALL_COLLECTION_LIMIT=512
+DENSE_CANDIDATE_LIMIT=128
+
+
+def candidate_limit(representatives):
+    return SMALL_COLLECTION_LIMIT if representatives<=SMALL_COLLECTION_LIMIT else DENSE_CANDIDATE_LIMIT
+
+
+def candidate_hints(db,sig,transformed,ctx,dense=False,review_keys=None,*,limit=DENSE_CANDIDATE_LIMIT):
     """Bounded candidate map: (side, fixed transform). Saturation retains files."""
+    if type(limit) is not int or not 1<=limit<=SMALL_COLLECTION_LIMIT or (dense and limit>DENSE_CANDIDATE_LIMIT):
+        raise ValueError('Limită candidați invalidă')
     hints={}
     def query(table,keys,name,side):
         for band,value in sorted(keys):
             ctx.check()
             if table=='bands':
-                rows=db.execute("SELECT item,'plain' FROM bands WHERE band=? AND value=? LIMIT 129",(band,value)).fetchall()
+                rows=db.execute("SELECT item,'plain' FROM bands WHERE band=? AND value=? LIMIT ?",(band,value,limit+1)).fetchall()
             else:
-                rows=db.execute('SELECT item,variant FROM transform_bands WHERE variant=? AND band=? AND value=? LIMIT 129',(name,band,value)).fetchall()
-            if len(rows)>128:return False
+                rows=db.execute('SELECT item,variant FROM transform_bands WHERE variant=? AND band=? AND value=? LIMIT ?',(name,band,value,limit+1)).fetchall()
+            if len(rows)>limit:return False
             for item,variant in rows:
-                if item not in hints and len(hints)>=128:return False
+                if item not in hints and len(hints)>=limit:return False
                 hint=('right',variant) if side=='right' else (side,name)
                 hints.setdefault(item,set()).add(hint)
         return True
@@ -153,10 +163,10 @@ def candidate_hints(db,sig,transformed,ctx,dense=False,review_keys=None):
     for name,frames in transformed.items():
         for band,value in sorted(paired_keys(frames)):
             ctx.check()
-            rows=db.execute("SELECT item FROM transform_bands WHERE variant='plain' AND band=? AND value=? LIMIT 129",(band,value)).fetchall()
-            if len(rows)>128:return {},True
+            rows=db.execute("SELECT item FROM transform_bands WHERE variant='plain' AND band=? AND value=? LIMIT ?",(band,value,limit+1)).fetchall()
+            if len(rows)>limit:return {},True
             for (item,) in rows:
-                if item not in hints and len(hints)>=128:return {},True
+                if item not in hints and len(hints)>=limit:return {},True
                 hints.setdefault(item,set()).add(('left',name))
         if name.startswith('crop-') and not query('transform_bands',raw,name,'right'):
             return {},True
@@ -166,18 +176,18 @@ def candidate_hints(db,sig,transformed,ctx,dense=False,review_keys=None):
     return hints,False
 
 
-def retrieve_candidates(db,sig,transformed,ctx,dense=False,review_keys=None):
+def retrieve_candidates(db,sig,transformed,ctx,dense=False,review_keys=None,*,limit=DENSE_CANDIDATE_LIMIT):
     """Retry a saturated small-collection search using paired keys only.
 
     The original saturation flag is deliberately retained. A recovered
     candidate is evidence for review, not permission to move automatically.
     At most two bounded searches; do not broaden an already-dense search.
     """
-    hints,saturated=candidate_hints(db,sig,transformed,ctx,dense,review_keys)
+    hints,saturated=candidate_hints(db,sig,transformed,ctx,dense,review_keys,limit=limit)
     if not saturated:return hints,False,False
     if dense:return {},True,False
     ctx.check()
-    recovered,overflow=candidate_hints(db,sig,transformed,ctx,True,review_keys)
+    recovered,overflow=candidate_hints(db,sig,transformed,ctx,True,review_keys,limit=min(limit,DENSE_CANDIDATE_LIMIT))
     if overflow:return {},True,False
     return recovered,True,True
 
@@ -321,7 +331,8 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
             db.execute('UPDATE details SET pixels=?,duration=?,fps=?,rate=? WHERE rep=?',(pixels,duration,fps,rate,item))
             transformed=variants(sig,level,ctx)
             review_keys=masked_corner_keys(sig,level,ctx)
-            candidates,saturated,recovered=retrieve_candidates(db,sig,transformed,ctx,dense=reps>512,review_keys=review_keys)
+            candidates,saturated,recovered=retrieve_candidates(db,sig,transformed,ctx,
+                dense=reps>SMALL_COLLECTION_LIMIT,review_keys=review_keys,limit=candidate_limit(reps))
             if saturated:db.execute('UPDATE details SET saturated=1 WHERE id=?',(item,))
             for candidate,hints in sorted(candidates.items()):
                 ctx.check()
