@@ -94,3 +94,15 @@ Proprietarul precizează: «Fa aplicatia doar pentru pc-ul meu» și «Nu o voi 
 ### Test local de sarcină pentru PC-ul proprietarului
 
 Din meniu, selectează profilul dorit și `Test sarcină Full HD`. Generează temporar un clip sintetic de 20 secunde, 1920×1080/30 FPS, H.264 CRF20 preset medium și AAC, apoi verifică decodarea celor 600 de cadre. Raportează timpul, viteza relativă la durata clipului, numărul de fire solicitate, încărcarea CPU totală eșantionată și minimul RAM disponibil în timpul codării. Poți utiliza în paralel browserul/Netflix pentru observația manuală a fluidității. Testul nu deschide și nu inspectează browserul, nu citește colecții personale, nu măsoară redarea Netflix și nu demonstrează performanța tuturor modulelor. Datele rămân local în `target-load.json` (nume unic), clipul temporar este eliminat. Testul poate fi anulat din aplicație. Alternativ, `MediaToolkit.exe --target-load <raport-json-nou> Echilibrat`. Raportul indică explicit dacă a trecut fixture-ul; acceptarea pe PC-ul țintă necesită observații reale.
+
+## Asamblare privată din artefactul Windows, fără Python instalat
+
+Începând cu milestone 57, extrage separat artefactele de încredere `MediaToolkit-Windows-dev` și `FFmpeg-private-runtime-provenance` din aceeași rulare Windows reușită. Păstrează arhiva de dezvoltare nemodificată. Pregătește local folderul bin al distribuției FFmpeg verificate care corespunde raportului, cu licențele și sursa corespunzătoare păstrate separat. Nu folosi un raport primit de la un terț. Compararea cu un manifest nesemnat nu autentifică editorul. Verifică proveniența înainte de executare.
+
+Din folderul extrasei cu MediaToolkit.exe, în PowerShell, adaptează căile locale. Folderul final trebuie să fie nou, într-un director existent în afara pachetului inițial.
+
+```powershell
+.\prepare-private.ps1 -FFmpegBin 'C:\FFmpeg\bin' -Provenance 'C:\Verificare\runtime-provenance.json' -OutputFolder 'C:\Aplicatii\MediaToolkit'
+```
+
+Scriptul nu descarcă nimic. EXE verifică inventarul inițial și copiază într-un director temporar doar componentele din raport. Publică directorul după verificarea SHA-256 și a inventarului strict. Urmează diagnosticul local Windows, CPU, RAM și GPU, doctor, testele sintetice ale modulelor și proba Full HD pe profilul Echilibrat. Rapoartele sunt locale în directorul alăturat `MediaToolkit-checks-<id>`. Un eșec după asamblare păstrează pachetul pentru diagnostic. Nu îl considera validat până la trecerea testelor. Pentru repetare folosește un alt nume. Datele AdapterRAM raportate de driver pot fi aproximative. Verifică separat fluiditatea Netflix, miniaturile Explorer și sunetul FFplay pe PC. Untrunc și AI nu sunt incluse.

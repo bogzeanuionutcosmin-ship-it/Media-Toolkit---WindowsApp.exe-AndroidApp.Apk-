@@ -43,7 +43,7 @@ def rich_samples(path, kind, duration, level, ctx):
     for t in times:
         ctx.check()
         seek = ['-ss', f'{t:.5f}'] if kind == 'video' else []
-        rgb = ffmpeg([*seek, '-i', path, '-frames:v', '1', '-vf',
+        rgb = ffmpeg([*seek, '-i', path, '-map', '0:V:0' if kind=='video' else '0:v:0', '-frames:v', '1', '-vf',
                       'scale=27:27:flags=area,format=rgb24', '-f', 'rawvideo',
                       '-pix_fmt', 'rgb24', '-threads', '1', '-'], ctx, timeout=25)
         if len(rgb) != 27*27*3:

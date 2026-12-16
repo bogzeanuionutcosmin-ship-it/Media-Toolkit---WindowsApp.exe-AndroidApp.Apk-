@@ -98,7 +98,7 @@ def _media(db,info,original,ctx,seconds):
         if not math.isfinite(fps) or fps<=0:fps=20.
         position=min(seconds,max(0.,duration-1/fps))
     seek=['-ss',f'{position:.6f}'] if position else []
-    raw=ffmpeg([*seek,'-i',p,'-frames:v','1','-an','-sn','-dn','-vf',
+    raw=ffmpeg([*seek,'-i',p,'-map','0:V:0' if info['kind']=='video' else '0:v:0','-frames:v','1','-an','-sn','-dn','-vf',
         f'scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2',
         '-pix_fmt','rgb24','-c:v','rawvideo','-threads','1','-f','rawvideo','-'],ctx,timeout=20)
     if len(raw)!=WIDTH*HEIGHT*3 or identity(p)!=before:

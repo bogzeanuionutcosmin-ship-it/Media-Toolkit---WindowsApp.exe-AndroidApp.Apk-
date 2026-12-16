@@ -92,7 +92,7 @@ def probe(path, ctx):
     raw=run_tool('ffprobe',['-v','error','-protocol_whitelist','file,pipe','-select_streams','v','-show_entries','stream=width,height,avg_frame_rate,r_frame_rate,codec_name,duration,start_time,nb_frames,pix_fmt:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation:format=format_name,duration,start_time','-of','json','-i',str(Path(path).absolute())],ctx,timeout=30)
     data=json.loads(raw); streams=data.get('streams',[])
     if not streams: raise MediaError('Niciun flux vizual detectat')
-    s=streams[0]; f=data.get('format',{})
+    s=next((v for v in streams if not v.get('disposition',{}).get('attached_pic')),streams[0]); f=data.get('format',{})
     def numeric(v):
         try: return float(v)
         except (ValueError,TypeError): return None

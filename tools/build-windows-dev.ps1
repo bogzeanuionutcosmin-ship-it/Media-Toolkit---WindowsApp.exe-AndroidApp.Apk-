@@ -26,6 +26,7 @@ try {
     $exe = Join-Path $bundle 'MediaToolkit.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'EXE lipseste.' }
     Copy-Item -LiteralPath 'docs/WINDOWS_PORTABLE.md' -Destination (Join-Path $bundle 'README-WINDOWS.md')
+    Copy-Item -LiteralPath 'tools/prepare-private.ps1' -Destination (Join-Path $bundle 'prepare-private.ps1')
     $localTools = Join-Path $bundle 'tools'
     $bundled = -not [string]::IsNullOrWhiteSpace($FFmpegBin)
     if ($bundled) {
@@ -109,5 +110,19 @@ try {
     $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $bundle 'manifest.sha256.json') -Encoding UTF8
     & $Python -m media_toolkit --verify-package-strict $bundle
     if ($LASTEXITCODE -ne 0) { throw 'Package manifest verification failed.' }
+    if ($env:GITHUB_ACTIONS -eq 'true' -and -not $bundled) {
+        # Verify the same offline assembly path as the owner. The staged
+        # binaries and the resulting bundle stay outside artifact directories.
+        $work = Join-Path $env:RUNNER_TEMP ('mt-private-' + [Guid]::NewGuid().ToString('N'))
+        $runtime = Join-Path $work 'bin'
+        New-Item -ItemType Directory -Path $work | Out-Null
+        $sourceBin = & $Python -c "from pathlib import Path; from media_toolkit.engine import find_tool; print(Path(find_tool('ffmpeg')).parent)"
+        if ($LASTEXITCODE -ne 0) { throw 'CI runtime unavailable' }
+        & $Python tools/stage_ffmpeg.py $sourceBin $runtime
+        if ($LASTEXITCODE -ne 0) { throw 'CI runtime staging failed' }
+        & $Python tools/runtime_provenance.py $runtime
+        if ($LASTEXITCODE -ne 0) { throw 'CI evidence failed' }
+        & (Join-Path $bundle 'prepare-private.ps1') -FFmpegBin $runtime -Provenance (Join-Path $runtime 'runtime-provenance.json') -OutputFolder (Join-Path $work 'Private build')
+    }
     Write-Host ('Development bundle (not release): ' + $bundle)
 } finally { $env:PATH = $savedPath; Pop-Location }

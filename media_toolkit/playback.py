@@ -64,7 +64,7 @@ def play_preview(path,expected,start,ctx,stop,emit,*,video_stream=None):
     if identity(path)!=expected:raise ValueError('Fișier schimbat; reîncarcă preview')
     if video_stream is not None and (type(video_stream) is not int or video_stream<0):
         raise ValueError('Flux video invalid')
-    video_map='0:v:0' if video_stream is None else f'0:{video_stream}'
+    video_map='0:V:0' if video_stream is None else f'0:{video_stream}'
     rate=RATES.get(ctx.profile.name,10)
     args=[find_tool('ffmpeg'),'-hide_banner','-nostdin','-v','error',
           '-protocol_whitelist','file,pipe','-threads',str(ctx.profile.threads),

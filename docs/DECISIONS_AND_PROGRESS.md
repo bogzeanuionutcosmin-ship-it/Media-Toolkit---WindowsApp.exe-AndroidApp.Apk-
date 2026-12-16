@@ -223,3 +223,6 @@ Milestone 55 validat: CI 49914252811 la 61a10c7, 282/282 teste în 113.698 s; ce
 
 ### Windows checkpoint — milestone 56
 Bază main 3d1a461, CI 49932720724 verde. Folderul de modele Untrunc este indexat la nevoie pentru un singur lot. Fără identificarea camerei, compatibilitatea rămâne estimată. Decupajele asimetrice nu autorizează mutări. Zece teste țintite trecute local pentru selecție, anulare, Undo, reluare, fragmente ISO, imagini și comparații. Validarea aplicației pe PC, auditul binarelor și Untrunc real rămân deschise.
+
+### Windows checkpoint — milestone 57
+Benchmark local al versiunii 56, Linux, FFmpeg 7.1.5, 224 fișiere video sintetice Rapid. 128/128 perechi identificate, zero false pozitive și negative, 37,983 s inițial și 12,460 s la reluare, originale intacte. Raport în docs/benchmarks/VIDEO_DUPLICATES_M56_LINUX.json. Nu măsoară PC-ul proprietarului. Regresie locală intermediară 287 trecute din 292, cinci omise. Trei teste suplimentare de asamblare trecute. AI dezactivat, Android amânat.

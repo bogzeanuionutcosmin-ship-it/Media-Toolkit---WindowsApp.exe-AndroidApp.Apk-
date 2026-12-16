@@ -311,7 +311,7 @@ class SortSession(FolderActions):
                 if row[2]=='photo' and zoom>1:
                     filters=rf'format=rgb24,crop=max(1\,trunc(iw/{zoom})):max(1\,trunc(ih/{zoom})),'+filters
                 seek=['-ss',f'{position:.6f}'] if position else []
-                data=ffmpeg([*seek,'-i',row[1],'-frames:v','1','-vf',filters,'-f','image2pipe','-c:v','png','-'],ctx,timeout=20)
+                data=ffmpeg([*seek,'-i',row[1],'-map','0:V:0' if row[2]=='video' else '0:v:0','-frames:v','1','-vf',filters,'-f','image2pipe','-c:v','png','-'],ctx,timeout=20)
                 if not data:raise ValueError('Cadrul nu a putut fi decodat')
                 if identity(row[1])!=expected:
                     expected=None;data=None;raise ValueError('Fișier schimbat în timpul preview')

@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from .jobs import Worker, Cancelled
 from .modules import analyze
-from .files import Journal
+from .files import Journal, history_page
 from .sorter import SortSession
 from .playback import play_preview, play_audio_video, latest, ScopedPreview, PrefetchCancelled
 from .sorter_frames import ExactFramePreview
@@ -57,7 +57,7 @@ class App(tk.Tk):
         self.progress=ttk.Progressbar(bottom,mode='determinate'); self.progress.pack(fill='x',pady=4)
         ttk.Button(bottom,text='Anulează lucrarea activă',command=self.worker.cancel_current).pack(side='left')
         ttk.Button(bottom,text='Undo ultima operațiune',command=self.undo).pack(side='right')
-        ttk.Button(bottom,text='Verifică jurnalul',command=self.reconcile).pack(side='right',padx=4)
+        ttk.Button(bottom,text='Jurnal și recuperare',command=self.history).pack(side='right',padx=4)
         self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.home(); self.after(150,self.poll)
 
@@ -1070,6 +1070,66 @@ class App(tk.Tk):
         def action(ctx):
             with Journal(self.state_dir/'journal.sqlite3') as journal: return journal.undo(ctx)
         self.submit('Undo',action)
+
+    def history(self):
+        window=tk.Toplevel(self)
+        window.title('Istoric Undo și recuperare')
+        window.geometry('800x500')
+        bar=ttk.Frame(window,padding=6)
+        bar.pack(fill='x')
+        pending=tk.BooleanVar(master=window)
+        pages=[None]
+        rows={}
+        tree=ttk.Treeview(window,columns=('id','time','state','kind','name'),show='headings',selectmode='browse')
+        for col,label,width in zip(tree['columns'],('ID','Data UTC','Stare','Operație','Fișier'),(50,150,95,160,230)):
+            tree.heading(col,text=label)
+            tree.column(col,width=width)
+        details=tk.Text(window,height=6,wrap='word',state='disabled')
+        details.pack(side='bottom',fill='x')
+        scroll=ttk.Scrollbar(window,command=tree.yview)
+        scroll.pack(side='right',fill='y')
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(fill='both',expand=True)
+
+        def show(message):
+            details.configure(state='normal')
+            details.delete('1.0','end')
+            details.insert('end',message)
+            details.configure(state='disabled')
+
+        def select(event):
+            row=rows.get(tree.focus())
+            if row:
+                show(f'Sursă  {row[4]}\nDestinație  {row[5]}\n{row[6] or ""}')
+
+        def load(direction=0):
+            if direction==0:pages[:]=[None]
+            elif direction<0 and len(pages)>1:pages.pop()
+            elif direction>0 and rows:pages.append(min(row[0] for row in rows.values()))
+            rows.clear()
+            tree.delete(*tree.get_children())
+            older.configure(state='disabled')
+            newer.configure(state='normal' if len(pages)>1 else 'disabled')
+            try:
+                data=history_page(self.state_dir/'journal.sqlite3',pages[-1],pending.get())
+            except (OSError,ValueError,sqlite3.Error) as e:
+                show(f'Jurnal indisponibil. Reîncearcă actualizarea. {e}')
+                return
+            for row in data[:50]:
+                key=tree.insert('','end',values=(*row[:4],Path(row[4]).name))
+                rows[key]=row
+            if len(data)>50:older.configure(state='normal')
+            show('Selectează o operație pentru detalii. Verificarea reconciliază jurnalul fără mutări. Actualizează lista după terminare.' if data else 'Nicio operație în această selecție.')
+
+        tree.bind('<<TreeviewSelect>>',select)
+        ttk.Checkbutton(bar,text='Doar neconfirmate',variable=pending,command=load).pack(side='left')
+        ttk.Button(bar,text='Verifică jurnalul',command=self.reconcile).pack(side='left')
+        ttk.Button(bar,text='Actualizează',command=load).pack(side='left')
+        older=ttk.Button(bar,text='Mai vechi',command=lambda:load(1))
+        older.pack(side='right')
+        newer=ttk.Button(bar,text='Mai noi',command=lambda:load(-1))
+        newer.pack(side='right')
+        load()
 
     def reconcile(self):
         def action(ctx):

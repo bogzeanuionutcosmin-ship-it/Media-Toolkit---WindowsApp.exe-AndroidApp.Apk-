@@ -7,6 +7,15 @@ def main(args=None):
     if not args:
         from .ui import main as gui
         gui();return 0
+    if len(args)==4 and args[0]=='--assemble-private' and getattr(sys,'frozen',False):
+        from pathlib import Path
+        from .private_bundle import assemble
+        try:
+            assemble(Path(sys.executable).parent,*args[1:])
+            return 0
+        except Exception as e:
+            if sys.stderr is not None:print(str(e),file=sys.stderr)
+            return 2
     if len(args)==2 and args[0] in ('--verify-package','--verify-package-strict'):
         from .package_verify import verify_package
         try:

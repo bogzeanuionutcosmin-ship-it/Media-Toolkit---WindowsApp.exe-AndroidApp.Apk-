@@ -350,3 +350,20 @@ def route_empty_media(src,root,journal,ctx,expected=None):
     if src==destination:return True
     journal.move(src,available(destination),ctx,kind='corrupt-empty',expected=ident)
     return True
+
+
+def history_page(path, before=None, conflicts=False):
+    """Read a short snapshot without acquiring the writer lease or opening media."""
+    path = Path(path).absolute()
+    if not verified_presence(path):
+        return []
+    if path.is_symlink():
+        raise ValueError('Jurnal redirecționat')
+    db = sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=0)
+    try:
+        where = " AND state IN ('uncertain','planned','undoing')" if conflicts else ''
+        return db.execute('SELECT id,created,state,kind,src,dst,error FROM operations '
+                          'WHERE id < ?'+where+' ORDER BY id DESC LIMIT 51',
+                          (before if before is not None else 2**63-1,)).fetchall()
+    finally:
+        db.close()
