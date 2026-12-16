@@ -23,17 +23,20 @@ from .visual_transforms import (sample, variants, paired_keys, plain_keys, seque
     CORNERS, corner_match, color_shift_match, coarse_rgb_error, masked_corner_keys)
 
 
-def rich_samples(path, kind, duration, level, ctx):
-    """Use bounded relative and absolute-time samples; no video loaded in RAM."""
+def sample_times(kind, duration, level):
+    """Shared anchor policy; keep relative and absolute sampling unchanged."""
     n = LEVELS[level][0]
     if kind == 'photo':
-        times = [0.]
-    elif not duration or not math.isfinite(duration) or duration <= 0:
+        return [0.]
+    if not duration or not math.isfinite(duration) or duration <= 0:
         return []
-    else:
-        # Absolute anchors support common portions even when clip lengths differ.
-        times = sorted({round(duration*(i+.5)/n, 4) for i in range(n)}
-                       | {float(i) for i in range(n) if i < duration})
+    return sorted({round(duration*(i+.5)/n, 4) for i in range(n)}
+                  | {float(i) for i in range(n) if i < duration})
+
+
+def rich_samples(path, kind, duration, level, ctx):
+    """Use bounded relative and absolute-time samples; no video loaded in RAM."""
+    times = sample_times(kind,duration,level)
     output = []
     for t in times:
         ctx.check()

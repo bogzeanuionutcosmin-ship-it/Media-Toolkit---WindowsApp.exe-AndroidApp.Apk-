@@ -5,6 +5,8 @@ on:
     paths:
       - 'tools/benchmark_video_duplicates.py'
       - 'tools/batch_sampling_experiment.py'
+      - 'tools/compare_batch_collection.py'
+      - 'media_toolkit/batch_sampling.py'
       - 'media_toolkit/visual_transforms.py'
       - 'media_toolkit/duplicate_plan.py'
       - 'media_toolkit/similarity.py'
@@ -28,6 +30,16 @@ jobs:
       - name: Compare batched and independent short-clip sampling (experimental)
         if: always()
         run: python tools/batch_sampling_experiment.py --report batch-sampling.json
+      - name: Compare raw RGB across the generated collection (experimental)
+        if: always()
+        run: python tools/compare_batch_collection.py --families 128 --level Rapid --report batch-collection.json
+      - name: Retain paired collection metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-collection-comparison
+          path: batch-collection.json
+          retention-days: 14
       - name: Retain batch sampling metrics
         if: always()
         uses: actions/upload-artifact@v4

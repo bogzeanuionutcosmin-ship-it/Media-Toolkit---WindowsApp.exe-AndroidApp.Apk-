@@ -176,3 +176,6 @@ Stage 41 benchmark successful, accuracy unchanged (123/128, zero false positives
 
 ### Windows checkpoint — milestone 43
 Stage 42 native 49710424674 green: 231/231, both frozen variants. Executed local six-fixture short-clip sampling experiment, 30/30 RGB samples byte-identical, 30→6 decoder processes, 2.476→0.608 s. Recorded reproducible tool, raw result and Windows comparison workflow; two new tests pending. Experimental only, production unchanged; need native equivalence and broader corpus before adoption. No APK/AI/public release.
+
+### Windows checkpoint — milestone 44
+Stage 43 native 233/233; six-fixture Windows batch experiment 30/30 exact. Latest 224-file baseline 122/128 matches, zero false positives, six misses, 144.736/54.226 s. Shared unchanged anchor policy and experimental bounded batch adapter, paired same-corpus comparison of every raw RGB frame from distinct byte streams. Five new regressions and full comparison CI pending. Production sampler/cache unchanged; no AI/APK/public release.
