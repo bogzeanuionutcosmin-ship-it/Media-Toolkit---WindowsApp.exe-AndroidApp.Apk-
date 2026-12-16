@@ -1,0 +1,106 @@
+{
+  "scope": "generated short clips; developer experiment only",
+  "ffmpeg_version": "ffmpeg version 7.1.5-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "production_enabled": false,
+  "cases": [
+    {
+      "case": "cfr-12",
+      "requested": 5,
+      "returned": 5,
+      "identical": 5,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "separate_seconds": 0.424296,
+      "batched_seconds": 0.089677,
+      "equivalent": true
+    },
+    {
+      "case": "cfr-25",
+      "requested": 5,
+      "returned": 5,
+      "identical": 5,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "separate_seconds": 0.43393,
+      "batched_seconds": 0.087291,
+      "equivalent": true
+    },
+    {
+      "case": "vfr",
+      "requested": 5,
+      "returned": 5,
+      "identical": 5,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "separate_seconds": 0.399831,
+      "batched_seconds": 0.091325,
+      "equivalent": true
+    },
+    {
+      "case": "offset",
+      "requested": 5,
+      "returned": 5,
+      "identical": 5,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "separate_seconds": 0.401658,
+      "batched_seconds": 0.093924,
+      "equivalent": true
+    },
+    {
+      "case": "bframes",
+      "requested": 5,
+      "returned": 5,
+      "identical": 5,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "separate_seconds": 0.410458,
+      "batched_seconds": 0.092893,
+      "equivalent": true
+    },
+    {
+      "case": "low-fps",
+      "requested": 5,
+      "returned": 5,
+      "identical": 5,
+      "matches": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "separate_seconds": 0.405739,
+      "batched_seconds": 0.152741,
+      "equivalent": true
+    }
+  ],
+  "separate_processes": 30,
+  "batched_processes": 6,
+  "all_equivalent": true
+}

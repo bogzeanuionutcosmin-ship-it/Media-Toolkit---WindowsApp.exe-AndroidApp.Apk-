@@ -173,3 +173,6 @@ Stage 40 native 225/225 and both frozen variants passed. Generated-video benchma
 
 ### Windows checkpoint — milestone 42
 Stage 41 benchmark successful, accuracy unchanged (123/128, zero false positives), slower end-to-end timings 139.550/74.926 s; missed families 112/114/116. Native 225/226, WinError 32 after silent playback; build blocked. Added bounded Windows share-release probe and safe rename retry, reader-owned pipe cleanup. Five tests pending. No claim of fixed root cause or performance gain until native validation. No AI/APK/public release.
+
+### Windows checkpoint — milestone 43
+Stage 42 native 49710424674 green: 231/231, both frozen variants. Executed local six-fixture short-clip sampling experiment, 30/30 RGB samples byte-identical, 30→6 decoder processes, 2.476→0.608 s. Recorded reproducible tool, raw result and Windows comparison workflow; two new tests pending. Experimental only, production unchanged; need native equivalence and broader corpus before adoption. No APK/AI/public release.

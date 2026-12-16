@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'tools/benchmark_video_duplicates.py'
+      - 'tools/batch_sampling_experiment.py'
       - 'media_toolkit/visual_transforms.py'
       - 'media_toolkit/duplicate_plan.py'
       - 'media_toolkit/similarity.py'
@@ -24,6 +25,16 @@ jobs:
         run: choco install ffmpeg --yes --no-progress
       - name: Generate and analyze 224 real encoded test videos
         run: python tools/benchmark_video_duplicates.py --families 128 --level Rapid --report video-benchmark.json
+      - name: Compare batched and independent short-clip sampling (experimental)
+        if: always()
+        run: python tools/batch_sampling_experiment.py --report batch-sampling.json
+      - name: Retain batch sampling metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-sampling-experiment
+          path: batch-sampling.json
+          retention-days: 14
       - name: Retain benchmark metrics
         if: always()
         uses: actions/upload-artifact@v4
