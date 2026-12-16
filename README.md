@@ -12,6 +12,10 @@ Suită gratuită de utilitare media locale, pentru Windows (.exe) și Android (.
 
 Ramură de lucru: `main`. Proiect independent de alte aplicații.
 
+## Predare Codex (2026-12-17)
+
+[**Misiune autonomă**](docs/CODEX_MISSION.md) · [Handoff tehnic și backlog complet](docs/CODEX_HANDOFF_2026-12-17.md). Ultimul checkpoint de cod verificat: `61a10c7`, 282/282 teste (CI 49914252811). Windows pentru PC-ul proprietarului, fără release public; Android ulterior acceptării Windows.
+
 ## Dezvoltare Windows
 
 [Checkpoint Windows](docs/WINDOWS_IMPLEMENTATION.md). Pornire din sursă cu Python 3.12: `python -m media_toolkit`. FFmpeg și ffprobe se instalează local sau se plasează în `tools/`. Teste: `python -m unittest discover -s tests -v`.

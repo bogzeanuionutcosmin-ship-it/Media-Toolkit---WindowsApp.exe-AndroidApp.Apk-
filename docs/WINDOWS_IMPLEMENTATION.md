@@ -361,3 +361,6 @@ Proprietarul precizează: «Fa aplicatia doar pentru pc-ul meu» și «Nu o voi 
 
 - Milestone 54 native run 49837938532 passed 278/278 tests (119.506 s), all three exact preflight regressions and frozen scalar/acceptance/inventory gates (995/999 declared files).
 - Add explicit reassignment of an existing destination shortcut to an unused valid letter/digit, persistent per source, with recovery checks and no filesystem mutation. Reserved or occupied keys refused, no swapping. Folder rename Undo follows the registered renamed destination rather than stealing the historical key; chained global Undo preserves the reassigned shortcut. Ambiguous mapping conflicts still reported. Four regression tests added, native CI pending. No target PC test, public release, AI activation or APK.
+
+## Milestone 55 — validare finală a checkpoint-ului de predare
+Native run 49914252811 la 61a10c7: 282/282 teste PASS în 113.698 s. Toate patru regresii de realocare taste/Undo folder PASS. Frozen scalar .219/.266 s, acceptance smoke PASS ambele, strict inventory 995/999; bundled FFmpeg tools resolve without external PATH. Dev artifact 17051983689 fără FFmpeg, raport proveniență 17054315001. Nu constituie acceptare fizică. Predare în docs/CODEX_HANDOFF_2026-12-17.md și docs/CODEX_MISSION.md.

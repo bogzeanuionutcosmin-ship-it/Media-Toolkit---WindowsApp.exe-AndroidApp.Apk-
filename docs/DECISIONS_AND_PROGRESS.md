@@ -217,3 +217,6 @@ Stage 53 native 275/275, Full HD regression and frozen variants passed. Exact-on
 
 ### Windows checkpoint — milestone 55
 Stage 54 native 278/278. Sorter destination shortcut reassignment implemented with persistent mapping, conflict checks and rename Undo preserving changed keys. Four new tests pending native CI. No target acceptance yet.
+
+### Predare către Codex — 2026-12-17
+Milestone 55 validat: CI 49914252811 la 61a10c7, 282/282 teste în 113.698 s; cele patru teste Sorter noi au trecut, ambele variante frozen scalar/acceptance/inventory PASS (995/999). Artefact dev 17051983689 fără FFmpeg; raport proveniență 17054315001. Proprietarul cere continuare autonomă, fără pauze și rapoarte intermediare. Vezi [misiunea](CODEX_MISSION.md) și [handoff tehnic](CODEX_HANDOFF_2026-12-17.md) pentru contract, backlog, limite și criterii. Windows personal PC încă neacceptat fizic, pachet final nelivrat, AI dezactivat, Android neînceput. Nu se reia de la zero.
