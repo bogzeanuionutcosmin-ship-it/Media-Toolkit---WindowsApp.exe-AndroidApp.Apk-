@@ -1,3 +1,4 @@
+import subprocess
 from unittest import TestCase
 from unittest.mock import patch
 from media_toolkit.engine import run_tool, MediaError
@@ -43,3 +44,53 @@ class EngineCompletion(TestCase):
         self.assertEqual(self.run_finished(context(), stdout=b'ok'), b'ok')
         with self.assertRaisesRegex(MediaError, 'broken'):
             self.run_finished(context(), stderr=b'broken', returncode=1)
+
+
+class WaitPolicy(TestCase):
+    def launch(self,ctx,process,**kwargs):
+        with patch('media_toolkit.engine.find_tool',return_value='fixture'), \
+             patch('media_toolkit.engine.subprocess.Popen',return_value=process), \
+             patch('media_toolkit.engine.time.sleep',side_effect=AssertionError('fixed sleep')):
+            return run_tool('fixture',[],ctx,**kwargs)
+
+    def test_wait_returns_when_child_finishes(self):
+        class Child(FinishedProcess):
+            returncode=None
+            waits=[]
+            def wait(self,timeout=None):
+                self.waits.append(timeout);self.returncode=0;return 0
+        child=Child()
+        self.assertEqual(self.launch(context(),child),b'')
+        self.assertEqual(child.waits,[.07,3])
+
+    def test_guard_rechecked_after_wait_timeout(self):
+        class Child(FinishedProcess):
+            returncode=None
+            waits=[]
+            def wait(self,timeout=None):
+                self.waits.append(timeout)
+                if len(self.waits)==1:raise subprocess.TimeoutExpired('fixture',timeout)
+                self.returncode=0;return 0
+        child=Child();checks=[]
+        self.assertEqual(self.launch(context(),child,guard=lambda:checks.append(1)),b'')
+        self.assertEqual(checks,[1,1])
+        self.assertEqual(child.waits,[.07,.07,3])
+
+    def test_cancel_after_wait_cannot_publish_output(self):
+        ctx=context()
+        class Child(FinishedProcess):
+            returncode=None
+            def wait(self,timeout=None):
+                ctx.cancel.set();self.returncode=0;return 0
+        with self.assertRaises(Cancelled):self.launch(ctx,Child())
+
+    def test_wait_respects_short_remaining_deadline(self):
+        class Child(FinishedProcess):
+            returncode=None
+            waits=[]
+            def wait(self,timeout=None):
+                self.waits.append(timeout);self.returncode=0;return 0
+        child=Child()
+        with patch('media_toolkit.engine.time.monotonic',side_effect=[0.,.09]):
+            self.assertEqual(self.launch(context(),child,timeout=.1),b'')
+        self.assertAlmostEqual(child.waits[0],.01)

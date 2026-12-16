@@ -60,11 +60,19 @@ def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024, guard=None
             while p.poll() is None:
                 ctx.check()
                 if guard: guard()
-                if timeout and time.monotonic()-started > timeout:
+                remaining = timeout-(time.monotonic()-started) if timeout else None
+                if remaining is not None and remaining<=0:
                     raise MediaError(f'{tool}: timp maxim depășit')
                 if os.fstat(output.fileno()).st_size > output_limit or os.fstat(errors.fileno()).st_size > output_limit:
                     raise MediaError(f'{tool}: limita diagnosticelor depășită')
-                time.sleep(.07)
+                # On Windows wait() uses the process handle, returning as
+                # soon as the process exits instead of rounding every short
+                # probe/decode up to the next 70 ms sleep. Preserve the same
+                # maximum polling interval for cancel, disk and spool checks.
+                try:
+                    p.wait(timeout=.07 if remaining is None else min(.07,remaining))
+                except subprocess.TimeoutExpired:
+                    pass
             # A short process may exit before the polling loop observes it.
             # Recheck cancellation and both spool sizes on completion, too.
             ctx.check()
