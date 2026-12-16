@@ -15,6 +15,7 @@ from .playback import play_preview, play_audio_video, latest, ScopedPreview, Pre
 from .sorter_frames import ExactFramePreview
 from .duplicates import exact_duplicates
 from .duplicate_plan import full_duplicates, resume_duplicate_plan
+from . import duplicate_review
 from .operations import frames
 from .video_enhance import EnhanceOptions,enhance_video
 from .thumbnail import fix_thumbnails
@@ -442,6 +443,124 @@ class App(tk.Tk):
             if not messagebox.askyesno('Aplică / reia planul','Aplică mutările din planul selectat? Identitățile și destinațiile sunt verificate din nou; conflictele rămân pe loc.'):return
             self.submit('Duplicate · plan salvat',lambda ctx:resume_duplicate_plan(Path(p),self.state_dir,ctx))
         ttk.Button(self.body,text='Aplică / reia plan salvat',command=resume).pack(anchor='w',pady=4)
+        ttk.Button(self.body,text='Verifică perechile din plan',command=lambda:self.duplicate_review_screen(name)).pack(anchor='w')
+
+    def duplicate_review_screen(self,name='Duplicate Video'):
+        self.clear();token=self.sort_token
+        ttk.Button(self.body,text='← Duplicate',command=lambda:self.duplicate(name)).pack(anchor='w')
+        ttk.Label(self.body,text='Verificare perechi · numai citire',style='Subtitle.TLabel').pack(anchor='w')
+        plan=tk.StringVar();self.path_field('Plan SQLite salvat',plan)
+        weak=tk.BooleanVar(value=True);seconds=tk.StringVar(value='0')
+        caption=tk.StringVar(value='Alege un plan finalizat sau un raport fără mutări.')
+        current={'busy':False,'rows':{},'first':None,'last':None,'previous':False,'next':False,
+                 'plan':None,'weak':True,'images':[None,None],'generation':0}
+        replies=Queue(maxsize=1)
+        controls=ttk.Frame(self.body);controls.pack(fill='x')
+        holder=ttk.Frame(self.body);holder.pack(fill='both',expand=True,pady=2)
+        tree=ttk.Treeview(holder,columns=('a','b','evidence'),show='headings',selectmode='browse',height=4)
+        for key,title,width in (('a','Sursă',230),('b','Candidat',230),('evidence','Dovadă',150)):
+            tree.heading(key,text=title);tree.column(key,width=width,stretch=True)
+        scroll=ttk.Scrollbar(holder,orient='vertical',command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');tree.pack(side='left',fill='both',expand=True)
+        previews=ttk.Frame(self.body);previews.pack(fill='x')
+        labels=[];paths=[]
+        for i in range(2):
+            col=ttk.Frame(previews,padding=2);col.pack(side='left',fill='both',expand=True)
+            pic=ttk.Label(col,text='Fără preview',anchor='center');pic.pack(fill='both',expand=True);labels.append(pic)
+            label=tk.StringVar();paths.append(label)
+            ttk.Label(col,textvariable=label,wraplength=310).pack(fill='x')
+        ttk.Label(self.body,textvariable=caption,wraplength=700).pack(anchor='w')
+        def clear_images():
+            current['images']=[None,None]
+            for i in range(2):
+                labels[i].configure(image='',text='Fără preview');paths[i].set('')
+        def enqueue(action,work,selected=None):
+            if current['busy']:return False
+            generation=current['generation']
+            def job(ctx):
+                if token!=self.sort_token:return 'Verificare abandonată'
+                try:
+                    if generation!=current['generation']:raise Cancelled('Selecție schimbată')
+                    value=work(ctx);status='ok'
+                except Cancelled as e:value=str(e);status='cancelled'
+                except Exception as e:value=str(e);status='error'
+                if token==self.sort_token:latest(replies,(generation,action,status,value,selected))
+                return 'Verificare numai citire' if status=='ok' else value
+            if self.submit('Duplicate · '+action,job):
+                current['busy']=True;return True
+            return False
+        def load(direction=0):
+            if current['busy']:return
+            raw=plan.get().strip()
+            if not raw:caption.set('Alege planul.');return
+            selected_plan=Path(raw).absolute();only_weak=weak.get()
+            if direction and (selected_plan!=current['plan'] or only_weak!=current['weak']):direction=0
+            if direction<0 and not current['previous']:return
+            if direction>0 and not current['next']:return
+            cursor=current['first'] if direction<0 else current['last'] if direction>0 else None
+            if enqueue('pagină',lambda ctx:duplicate_review.page(selected_plan,self.state_dir,ctx,
+                weak=only_weak,cursor=cursor,previous=direction<0)):
+                current.update(plan=selected_plan,weak=only_weak);clear_images()
+                caption.set('Citesc pagina...')
+        def preview():
+            if current['busy']:return
+            chosen=tree.selection()
+            row=current['rows'].get(chosen[0]) if chosen else None
+            if row is None:return
+            try:t=float(seconds.get())
+            except ValueError:caption.set('Secunde invalide');return
+            selected_plan=current['plan']
+            if enqueue('preview pereche',lambda ctx:duplicate_review.preview_pair(selected_plan,self.state_dir,row,t,ctx),chosen[0]):
+                clear_images();caption.set('Verific SHA-256 și decodez două cadre...')
+        def selection(_):
+            clear_images()
+            chosen=tree.selection()
+            row=current['rows'].get(chosen[0]) if chosen else None
+            if row:
+                paths[0].set(row[1]);paths[1].set(row[2])
+                caption.set(('Potrivire vizuală confirmată' if row[3] else 'Candidat pentru verificare')+' · '+str(row[4]))
+        tree.bind('<<TreeviewSelect>>',selection)
+        def invalidate(*_):
+            current.update(rows={},first=None,last=None,previous=False,next=False,plan=None,
+                           generation=current['generation']+1)
+            for item in tree.get_children():tree.delete(item)
+            clear_images();caption.set('Încarcă planul / filtrul selectat.')
+        plan.trace_add('write',invalidate);weak.trace_add('write',invalidate)
+        def receive():
+            if token!=self.sort_token:return
+            try:
+                generation,action,status,value,selected=replies.get_nowait();current['busy']=False
+                if generation==current['generation']:
+                    if status!='ok':caption.set(str(value))
+                    elif action=='pagină':
+                        rows=value['rows'];current['rows']={str(row[0]):row for row in rows}
+                        current.update(first=rows[0][0] if rows else None,last=rows[-1][0] if rows else None,
+                            previous=value['previous'],next=value['next'])
+                        for item in tree.get_children():tree.delete(item)
+                        for row in rows:tree.insert('', 'end',iid=str(row[0]),
+                            values=(Path(row[1]).name,Path(row[2]).name,row[4]))
+                        caption.set(f"{len(rows)} perechi în pagină · numai citire")
+                    elif tree.selection()==(selected,):
+                        for i,item in enumerate(value):
+                            paths[i].set(item['path'])
+                            if item['image']:
+                                try:
+                                    image=tk.PhotoImage(data=item['image'],format='PPM',master=self)
+                                    current['images'][i]=image;labels[i].configure(image=image,text='')
+                                except tk.TclError:labels[i].configure(text='Imagine indisponibilă')
+                            else:labels[i].configure(text=item['error'])
+                        caption.set('Cadre orientative la pozițiile '+', '.join(f"{item['position']:.3f}s" for item in value)
+                            +' · nicio mutare efectuată')
+            except Empty:pass
+            self.after(100,receive)
+        ttk.Checkbutton(controls,text='Doar ambigue',variable=weak).pack(side='left')
+        for label,command in (('Încarcă',load),('‹',lambda:load(-1)),('›',lambda:load(1))):
+            ttk.Button(controls,text=label,command=command).pack(side='left')
+        ttk.Label(controls,text='Secunde:').pack(side='left',padx=(4,0))
+        ttk.Entry(controls,textvariable=seconds,width=5).pack(side='left')
+        ttk.Button(controls,text='Compară cadre',command=preview).pack(side='left')
+        self.after(100,receive)
+
 
     def cut_screen(self):
         self.clear();token=self.sort_token

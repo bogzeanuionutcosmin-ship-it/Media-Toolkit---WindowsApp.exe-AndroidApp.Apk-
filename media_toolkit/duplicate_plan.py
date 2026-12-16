@@ -373,7 +373,9 @@ def plan_moves(index, plan, root, kind, ctx):
       CREATE TABLE moves(id INTEGER PRIMARY KEY,family INTEGER,src TEXT,dst TEXT,ident TEXT,
         category TEXT,status TEXT,error TEXT DEFAULT '',operation INTEGER,content_hash TEXT);
       CREATE INDEX moves_family ON moves(family,id);
+      CREATE INDEX moves_source ON moves(src);
       CREATE TABLE candidates(source TEXT,candidate TEXT,strong INTEGER,evidence TEXT);
+      CREATE INDEX candidates_strong ON candidates(strong);
       CREATE TABLE scan_errors(path TEXT,error TEXT);''')
     plan.execute("INSERT INTO run VALUES('status','planning')")
     plan.execute("INSERT INTO run VALUES('content_validation','sha256-v1')")

@@ -188,3 +188,6 @@ Stage 45 native 243/243, both frozen variants green; benchmark still running at 
 
 ### Windows checkpoint — milestone 47
 Stage 46 native 247/247 and frozen variants passed. Stage 45 cold benchmark 73.975 s, 192 decodes, 123/128 pairs and zero false positives; Stage 46 122/128, zero false positives, four review edges, saturation confirmed in held reasons. Candidate budget 512 for <=512 distinct representatives, 128 unchanged in large collections, same strong visual and complete-link gates. Three new regression tests, review-edge ground truth metrics. New CI pending; no unverified recall claim, AI activation, APK or release.
+
+### Windows checkpoint — milestone 48
+Read-only in-app duplicate review of saved plans, bounded 50-pair pages, ambiguous/all filter, two hash-verified still previews, source scope and stale row checks. Five backend tests and expanded native screen smoke. No promotion or mutation. Stage 47 workflows were running at start; native validation pending. Windows first, AI disabled, no public release/APK.
