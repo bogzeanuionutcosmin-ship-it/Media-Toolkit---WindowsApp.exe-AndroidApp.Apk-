@@ -200,3 +200,8 @@ Stage 49 native 260/260 and strict frozen inventory passed. Private FFmpeg build
 
 ### Windows checkpoint — milestone 51
 Stage 50 native 264/264, actual provenance and strict frozen variants passed (995/999). OS-reported CPU features and scalar-dispatch synthetic smoke added, frozen build gate plus provenance-only artifact; three tests pending CI. No old-CPU emulation or compatibility guarantee. Public distribution still gated by source/license evidence; no AI/APK/release.
+
+
+## Clarificare obligatorie — 2026-12-16: Windows pentru un singur PC
+
+Proprietarul precizează: «Fa aplicatia doar pentru pc-ul meu» și «Nu o voi folosi pe pc-uri mai vechi». Ținta Windows este exclusiv calculatorul proprietarului (configurația raportată anterior: Intel Core i7-870, 24 GB RAM, GeForce GT 420; versiunea exactă de Windows, stocarea și configurația efectivă se confirmă prin diagnostic local). Nu se urmărește suport pentru alte PC-uri, procesoare mai vechi decât acesta, alte arhitecturi sau o matrice generală de compatibilitate. Nu se impune un plafon artificial de resurse ori dimensiune; calitatea, siguranța și utilizarea concomitentă normală rămân obligatorii. Păstrăm diagnosticul scalar ca verificare utilă pentru procesorul țintă, fără a-l transforma în proiect de suport universal; nicio dezactivare globală a optimizărilor CPU în procesarea obișnuită. Acceptarea finală se face pe PC-ul țintă, inclusiv testul de utilizare concomitentă. Pachet portabil pentru uz personal, fără lansare publică solicitată. Obligațiile de licențiere pentru orice copiere/distribuție aplicabilă rămân respectate; nu se publică binare neauditate. Android rămâne etapa ulterioară deja stabilită. Această clarificare înlocuiește orice obiectiv anterior de suport Windows generalizat.
