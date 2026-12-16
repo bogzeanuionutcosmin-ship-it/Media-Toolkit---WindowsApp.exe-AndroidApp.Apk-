@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import tempfile
 import uuid
+from .windows_sharing import retry_rename
 
 
 def identity(path):
@@ -57,8 +58,15 @@ def move_file(source, dest, ctx, expected):
     for parent in (dest.parent, *dest.parent.parents):
         if parent.is_symlink() or (hasattr(os.path, 'isjunction') and os.path.isjunction(parent)):
             raise ValueError(f'Destinație redirecționată: {parent}')
+    def recheck():
+        ctx.check()
+        if identity(source)!=expected:raise ValueError('Fișierul s-a schimbat înaintea mutării')
+        if occupied(dest):raise FileExistsError(dest)
+        for parent in (dest.parent,*dest.parent.parents):
+            if parent.is_symlink() or (hasattr(os.path,'isjunction') and os.path.isjunction(parent)):
+                raise ValueError(f'Destinație redirecționată: {parent}')
     try:
-        publish_file(source, dest)
+        retry_rename(lambda:publish_file(source,dest),recheck)
         return identity(dest)
     except OSError as e:
         if e.errno != errno.EXDEV and getattr(e, 'winerror', None) != 17:

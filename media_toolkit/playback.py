@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from queue import Queue, Empty, Full
 import subprocess
+import sys
 import tempfile
 from threading import Thread
 from time import monotonic
@@ -15,6 +16,7 @@ from time import monotonic
 from .engine import find_tool, MediaError, stop_process
 from .files import identity
 from .jobs import Cancelled
+from .windows_sharing import wait_for_release
 
 WIDTH,HEIGHT=420,320
 FRAME_BYTES=WIDTH*HEIGHT*3
@@ -38,7 +40,19 @@ def _read_frames(pipe,queue,finished):
             if len(data)!=FRAME_BYTES:break
             latest(queue,(index,data));index+=1
     finally:
-        finished.set()
+        try:pipe.close()
+        finally:finished.set()
+
+
+def _release_after_playback(path):
+    # Preserve the original cancellation/decoder error if cleanup cannot
+    # establish release. A successful playback must not hide a sharing lock.
+    previous=sys.exc_info()[1]
+    try:
+        wait_for_release(path)
+    except OSError as exc:
+        if previous is None:raise MediaError(str(exc)) from exc
+        previous.add_note(str(exc))
 
 
 def play_preview(path,expected,start,ctx,stop,emit,*,video_stream=None):
@@ -90,7 +104,14 @@ def play_preview(path,expected,start,ctx,stop,emit,*,video_stream=None):
             finished.set()
             stop_process(p)
             reader.join(timeout=3)
-            p.stdout.close()
+            # A blocked reader owns the pipe and closes it itself; closing
+            # from this thread could wait forever on its internal I/O lock.
+            if reader.is_alive():
+                error=MediaError('Fluxul de previzualizare nu s-a închis în timpul permis')
+                previous=sys.exc_info()[1]
+                if previous is None:raise error
+                previous.add_note(str(error))
+            _release_after_playback(path)
 
 
 def play_audio_video(path,expected,start,ctx,stop,*,video_stream=None,audio_stream=None,duration=None):
@@ -139,7 +160,9 @@ def play_audio_video(path,expected,start,ctx,stop,*,video_stream=None,audio_stre
                 if p.returncode or os.fstat(errors.fileno()).st_size:
                     errors.seek(0,2);size=errors.tell();errors.seek(max(0,size-2048))
                     raise MediaError(errors.read(2048).decode('utf-8','replace') or 'FFplay a eșuat')
-        finally:stop_process(p)
+        finally:
+            stop_process(p)
+            _release_after_playback(path)
 
 
 class PrefetchCancelled(Cancelled):

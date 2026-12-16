@@ -170,3 +170,6 @@ Stage 39 hosted 49184346891 passed 221/221 and both frozen variants. Added 224-f
 
 ### Windows checkpoint — milestone 41
 Stage 40 native 225/225 and both frozen variants passed. Generated-video benchmark 49434341619: 123/128 true pairs, zero false positives, five misses; 125.396 s cold / 28.391 s warm, 960/0 decodes, unchanged originals. Optimized exact-equivalent luminance arithmetic; isolated Linux microbenchmark ~3.74x for that calculation only. Added equivalence regression and missed-family diagnostics; native suite and repeated collection benchmark pending. No target-PC performance claim.
+
+### Windows checkpoint — milestone 42
+Stage 41 benchmark successful, accuracy unchanged (123/128, zero false positives), slower end-to-end timings 139.550/74.926 s; missed families 112/114/116. Native 225/226, WinError 32 after silent playback; build blocked. Added bounded Windows share-release probe and safe rename retry, reader-owned pipe cleanup. Five tests pending. No claim of fixed root cause or performance gain until native validation. No AI/APK/public release.
