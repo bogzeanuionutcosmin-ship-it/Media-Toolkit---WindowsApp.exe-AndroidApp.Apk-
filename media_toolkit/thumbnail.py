@@ -61,7 +61,8 @@ def native_thumbnail(path):
 def child_probe(source,output):
     try:r=native_thumbnail(source)
     except Exception as e:r=Thumbnail('unavailable',str(e)[:500])
-    Path(output).write_text(json.dumps({'status':r.status,'detail':r.detail}),encoding='utf-8')
+    with Path(output).open('x',encoding='utf-8') as stream:
+        json.dump({'status':r.status,'detail':r.detail},stream)
 
 
 def probe_thumbnail(path,ctx,timeout=15):
@@ -123,18 +124,23 @@ def fix_one(source,destination,state,ctx,*,allow_recode=False,root=None,expected
                 ffmpeg(['-xerror','-i',source,*args,stage],ctx,guard=guard)
                 verified_video(stage,ctx,check.meta,copied=mode=='remux')
                 if mode=='remux' and stream_summary(source,ctx)!=stream_summary(stage,ctx):raise MediaError('Fluxurile remux diferă')
+                verified=identity(stage)
                 candidate=probe_thumbnail(stage,ctx)
                 if candidate.status!='available':
                     notes.append(f'{mode}: {candidate.detail}');continue
-                if identity(source)!=before:raise MediaError('Sursă schimbată')
+                if identity(source)!=before or identity(stage)!=verified:raise MediaError('Sursă sau rezultat schimbat')
                 out=available(fixed/(source.stem+'_Fixed.'+ext));ctx.check();publish_file(stage,out)
                 final=probe_thumbnail(out,ctx)
+                if identity(out)!=verified or identity(source)!=before:
+                    return Fix(source,'candidate-only',source,out,'Sursă sau rezultat schimbat în timpul verificării Shell')
                 if final.status!='available':return Fix(source,'candidate-only',source,out,'Miniatură finală neconfirmată; original păstrat')
                 originals=direct_directory(destination/'Originale')
                 if source.parent==originals:return Fix(source,'fixed-'+mode,source,out,final.detail)
                 original=available(originals/source.name)
                 try:
-                    with Journal(Path(state)/'journal.sqlite3') as journal:journal.move(source,original,ctx,kind='thumbnail-original',expected=before)
+                    with Journal(Path(state)/'journal.sqlite3') as journal:
+                        if identity(out)!=verified:raise ValueError('Rezultat schimbat înaintea mutării')
+                        journal.move(source,original,ctx,kind='thumbnail-original',expected=before)
                 except (OSError,ValueError,RuntimeError) as e:return Fix(source,'candidate-only',source,out,'Miniatură confirmată; mutare original neconfirmată: '+str(e))
                 return Fix(source,'fixed-'+mode,original,out,final.detail)
             except (OSError,ValueError,MediaError) as e:notes.append(mode+': '+str(e)[:300])

@@ -44,6 +44,7 @@ class Options:
     quality: str='Maximă'
     target_mb: float|None=None
     upscale: bool=False
+    copy_subtitles: bool=False
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,7 @@ def inspect(path,ctx):
     duration=finite(info.get('format',{}).get('duration')) or finite(video.get('duration'))
     return {'video':video,'audio':audios,'duration':duration,'fps':fps,'width':width,'height':height,
             'display_w':display_w,'display_h':display_h,'format':info.get('format',{}).get('format_name',''),
+            'subtitles':[s for s in streams if s.get('codec_type')=='subtitle'],
             'omitted':[s.get('codec_type','?') for s in streams if s is not video and s.get('codec_type')!='audio']}
 
 
@@ -131,6 +133,14 @@ def build_args(info,ext,ctx,options,force_encode=False):
     if audio!='none':
         for stream in audios:args+=['-map',f"0:{stream['index']}"]
     else:args+=['-an']
+    if options.copy_subtitles and info.get('subtitles'):
+        safe={'mkv':{'subrip','ass','ssa','webvtt','dvd_subtitle','hdmv_pgs_subtitle'},
+              'mp4':{'mov_text'},'mov':{'mov_text'},'webm':{'webvtt'}}
+        for track in info['subtitles']:
+            if track.get('codec_name') not in safe.get(ext,set()):
+                raise ValueError(f'Subtitrare incompatibilă cu {ext}. Original păstrat.')
+            args+=['-map',f"0:{track['index']}"]
+        args+=['-c:s','copy']
     args+=['-c:v',v]
     if not video_copy:
         if not filters and (info['display_w']%2 or info['display_h']%2):
@@ -169,6 +179,10 @@ def verify_output(path,source,ext,ctx,options,plan):
     if abs(actual-duration)>tolerance:raise MediaError(f'Durata rezultatului diferă: {actual:.3f}s față de {duration:.3f}s')
     expected_audio=0 if audio=='none' else len(source['audio'])
     if len(result['audio'])!=expected_audio:raise MediaError('Numărul fluxurilor audio diferă')
+    if options.copy_subtitles:
+        expected=[s['codec_name'] for s in source['subtitles']]
+        if [s.get('codec_name') for s in result['subtitles']]!=expected:
+            raise MediaError('Subtitrări diferite după conversie')
     if copies[0]:
         if result['video']['codec_name']!=source['video']['codec_name']:raise MediaError('Codec video copiat diferit')
         if (result['width'],result['height'])!=(source['width'],source['height']):raise MediaError('Rezoluție video copiată diferită')
@@ -185,7 +199,8 @@ def verify_output(path,source,ext,ctx,options,plan):
         raise MediaError('FPS rezultat diferit de țintă')
     # Full streamed decode, not merely a header probe. No frame list in RAM.
     ctx.progress(0,None,'Verificare integrală rezultat: '+Path(path).name,force=True)
-    ffmpeg(['-xerror','-err_detect','explode','-i',path,'-map','0:v:0','-map','0:a?','-f','null','-'],ctx)
+    from .media_health import strict_decode
+    strict_decode(path,ctx)
     return result
 
 
@@ -289,8 +304,10 @@ def convert_item(src,destination,ext,ctx,state,options,root=None,expected=None,*
     if identity(out)!=verified_ident:raise MediaError('Rezultat schimbat după publicare; original păstrat')
     actual=out.stat().st_size;original=src
     detail=used+f'{actual/1024/1024:.2f} MiB'
-    if info.get('omitted'):
-        detail+='; fluxuri auxiliare omise (păstrate în original): '+', '.join(info['omitted'])
+    omitted=[kind for kind in info['omitted'] if not (options.copy_subtitles and kind=='subtitle')]
+    if options.copy_subtitles:detail+=f"; subtitrări copiate: {len(info['subtitles'])}"
+    if omitted:
+        detail+='; fluxuri auxiliare omise (păstrate în original): '+', '.join(omitted)
     if options.target_mb is not None:detail+=f'; țintă aproximativă {float(options.target_mb):.2f} MiB'
     desired=destination/src.name
     if desired!=src:

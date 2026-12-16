@@ -41,6 +41,8 @@ class Enhance(unittest.TestCase):
         self.assertAlmostEqual(r.duration,1.25,delta=.15);self.assertGreater(r.estimate,0)
         self.assertTrue(r.before.startswith(b'P6\n300 180\n255\n'));self.assertEqual(len(r.before),len(r.after))
         self.assertNotEqual(r.before,r.after)
+        from media_toolkit.files import identity
+        self.assertEqual(r.comparison_identity,tuple(identity(r.comparison)))
         m=verified_video(r.comparison,context());self.assertEqual((m['width'],m['height']),(640,180))
         self.assertEqual(self.clip.read_bytes(),self.original)
     def test_preserve_vfr_frames_and_collision(self):

@@ -38,6 +38,7 @@ class Enhanced:
     comparison:Path|None=None
     before:bytes|None=None
     after:bytes|None=None
+    comparison_identity:tuple|None=None
 
 
 def build_filters(options,meta,ctx):
@@ -152,13 +153,14 @@ def enhance_video(source,destination,options,ctx,*,preview=False,start=0.,state=
                 '-filter_complex',f'[0:V:0]{filt}[before];[1:v:0]{filt}[after];[before][after]hstack=inputs=2:shortest=1[v]',
                 '-map','[v]','-an','-t',f'{length:.6f}','-c:v','libx264','-preset','veryfast','-crf','20','-threads','1',compare],ctx,guard=guard)
             verified_video(compare,ctx)
+            comparison_identity=tuple(identity(compare))
             midpoint=max(0.,min(length*.5,length-.1))
             before_img=_still(source,start+midpoint,ctx);after_img=_still(stage,midpoint,ctx)
             comparison=available(destination/(source.stem+'_Before_After.mp4'))
         if identity(source)!=before:raise MediaError('Original schimbat; rezultate nepublicate')
         ctx.check();publish_file(stage,result)
         if comparison is not None:publish_file(compare,comparison)
-    return Enhanced(result,outmeta['duration'],elapsed,elapsed/duration*meta['duration'] if preview else None,comparison,before_img,after_img)
+    return Enhanced(result,outmeta['duration'],elapsed,elapsed/duration*meta['duration'] if preview else None,comparison,before_img,after_img,comparison_identity if preview else None)
 
 
 def enhance(src,destination,filter_name,ctx,preview=False):

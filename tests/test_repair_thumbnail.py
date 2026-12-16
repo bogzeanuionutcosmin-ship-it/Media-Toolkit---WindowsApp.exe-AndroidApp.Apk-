@@ -63,6 +63,25 @@ class Health(unittest.TestCase):
         self.assertEqual(r.status,'partial-verified');self.assertIsNotNone(r.output)
         self.assertGreater(verified_video(r.output,context())['decoded_frames'],0)
         self.assertEqual(r.original.read_bytes(),before)
+    def test_replaced_output_during_shell_check_holds_original(self):
+        before=self.clip.read_bytes()
+        def shell(path,ctx):
+            if path==self.clip:return Thumbnail('not-returned','missing')
+            if path.parent.name=='Fixate':path.write_bytes(b'changed')
+            return Thumbnail('available','bitmap')
+        with patch('media_toolkit.thumbnail.probe_thumbnail',side_effect=shell):
+            result=fix_one(self.clip,self.out,self.state,context())
+        self.assertEqual(result.status,'candidate-only')
+        self.assertEqual(self.clip.read_bytes(),before)
+        self.assertEqual(result.output.read_bytes(),b'changed')
+
+    def test_shell_child_cannot_replace_existing_file(self):
+        from media_toolkit.thumbnail import child_probe
+        before=self.clip.read_bytes()
+        with patch('media_toolkit.thumbnail.native_thumbnail',return_value=Thumbnail('available','bitmap')),self.assertRaises(FileExistsError):
+            child_probe(self.clip,self.clip)
+        self.assertEqual(self.clip.read_bytes(),before)
+
     def test_thumbnail_already_visible_or_shell_unavailable(self):
         for status in ('available','unavailable'):
             with patch('media_toolkit.thumbnail.probe_thumbnail',return_value=Thumbnail(status,status)):

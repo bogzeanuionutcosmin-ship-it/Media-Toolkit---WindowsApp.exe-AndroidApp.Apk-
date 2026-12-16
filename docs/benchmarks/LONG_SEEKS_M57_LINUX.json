@@ -1,0 +1,94 @@
+{
+  "scope": "synthetic only, one timing per variant, no target PC measurements",
+  "production_enabled": false,
+  "ffmpeg": "ffmpeg version 7.1.5-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "cases": [
+    {
+      "case": "long-gop",
+      "size": "1920x1080",
+      "seconds": 120,
+      "bytes": 120828480,
+      "measurements": [
+        {
+          "level": "Rapid",
+          "anchors": 6,
+          "mismatches": [],
+          "independent_seconds": 0.454,
+          "paired_seconds": 0.341
+        },
+        {
+          "level": "Medie",
+          "anchors": 14,
+          "mismatches": [],
+          "independent_seconds": 1.706,
+          "paired_seconds": 1.877
+        },
+        {
+          "level": "Strict",
+          "anchors": 28,
+          "mismatches": [],
+          "independent_seconds": 3.684,
+          "paired_seconds": 3.63
+        }
+      ]
+    },
+    {
+      "case": "vfr",
+      "size": "1280x720",
+      "seconds": 45,
+      "bytes": 14433025,
+      "measurements": [
+        {
+          "level": "Rapid",
+          "anchors": 6,
+          "mismatches": [],
+          "independent_seconds": 0.482,
+          "paired_seconds": 0.343
+        },
+        {
+          "level": "Medie",
+          "anchors": 14,
+          "mismatches": [],
+          "independent_seconds": 1.152,
+          "paired_seconds": 0.903
+        },
+        {
+          "level": "Strict",
+          "anchors": 30,
+          "mismatches": [],
+          "independent_seconds": 2.783,
+          "paired_seconds": 2.445
+        }
+      ]
+    },
+    {
+      "case": "uhd",
+      "size": "3840x2160",
+      "seconds": 12,
+      "bytes": 45377330,
+      "measurements": [
+        {
+          "level": "Rapid",
+          "anchors": 5,
+          "mismatches": [],
+          "independent_seconds": 1.042,
+          "paired_seconds": 1.187
+        },
+        {
+          "level": "Medie",
+          "anchors": 13,
+          "mismatches": [],
+          "independent_seconds": 4.185,
+          "paired_seconds": 5.571
+        },
+        {
+          "level": "Strict",
+          "anchors": 24,
+          "mismatches": [],
+          "independent_seconds": 8.891,
+          "paired_seconds": 11.043
+        }
+      ]
+    }
+  ]
+}

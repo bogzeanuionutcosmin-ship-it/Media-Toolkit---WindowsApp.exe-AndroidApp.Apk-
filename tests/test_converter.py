@@ -49,6 +49,24 @@ class Converter(unittest.TestCase):
                 self.assertEqual(result.output.suffix,'.'+ext)
                 self.assertTrue(result.original.is_file())
                 self.assertFalse(clip.exists())
+    def test_subtitles_strict_copy_or_hold_and_default_report(self):
+        subtitle=self.root/'words.srt'
+        subtitle.write_text('1\n00:00:00,100 --> 00:00:01,000\nTest\n',encoding='utf-8')
+        clip=self.src/'text.mkv'
+        ffmpeg(['-i',self.clip,'-i',subtitle,'-map','0','-map','1','-c','copy',clip],context())
+        before=clip.read_bytes()
+        strict=Options(copy_subtitles=True)
+        with self.assertRaisesRegex(ValueError,'Subtitrare'):
+            convert_item(clip,self.out,'mp4',context(),self.state,strict)
+        self.assertEqual(clip.read_bytes(),before)
+        copied=convert_item(clip,self.out,'mkv',context(),self.state,strict)
+        self.assertEqual(inspect(copied.output,context())['subtitles'][0]['codec_name'],'subrip')
+        self.assertNotIn('omise',copied.detail)
+        with Journal(self.state/'journal.sqlite3') as journal:journal.undo(context())
+        omitted=convert_item(clip,self.out,'mp4',context(),self.state,Options())
+        self.assertIn('subtitle',omitted.detail)
+        self.assertEqual(omitted.original.read_bytes(),before)
+
     def test_remux_then_original_move_and_undo(self):
         original=self.clip.read_bytes()
         result=convert_item(self.clip,self.out,'mkv',context(),self.state,Options())

@@ -91,9 +91,10 @@ class App(tk.Tk):
         elif name in ('Duplicate Video','Duplicate Photo'): self.duplicate(name)
         else: self.transform_screen(name)
 
-    def path_field(self,label,var,folder=False,allow_folder=False):
-        ttk.Label(self.body,text=label).pack(anchor='w')
-        row=ttk.Frame(self.body); row.pack(fill='x',pady=4)
+    def path_field(self,label,var,folder=False,allow_folder=False,parent=None):
+        parent=parent or self.body
+        ttk.Label(parent,text=label).pack(anchor='w')
+        row=ttk.Frame(parent); row.pack(fill='x',pady=4)
         ttk.Entry(row,textvariable=var).pack(side='left',fill='x',expand=True)
         def pick(is_folder):
             value=filedialog.askdirectory(parent=self) if is_folder else filedialog.askopenfilename(parent=self)
@@ -750,7 +751,7 @@ class App(tk.Tk):
                 enqueue('Tăiere automată',lambda ctx:auto_trim(name,directory,a,b,ctx,self.state_dir))
             except ValueError as e:caption.set(str(e))
         ttk.Button(controls,text='Taie automat',command=automatic).pack(fill='x')
-        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRedare silențioasă: pauză pentru cadru exact. A/V: fereastră FFplay, interval orientativ, poziție fixă.\nRezultat MP4 recodat; original intact.',wraplength=240).pack(anchor='w',pady=2)
+        ttk.Label(controls,text='Cadre de la 0; finalul este exclus.\nRedare silențioasă: pauză pentru cadru exact. A/V: fereastră FFplay, interval orientativ, poziție fixă.\nMP4 recodat. Tăierea automată mută defectele structurale confirmate în Corupte cu Undo.',wraplength=240).pack(anchor='w',pady=2)
         def invalidate(*_):
             pause()
             session=current['session']
@@ -833,20 +834,21 @@ class App(tk.Tk):
         stabilization=tk.BooleanVar(value=False);motion=tk.BooleanVar(value=False)
         ttk.Checkbutton(controls,text='Stabilizare CPU',variable=stabilization).pack(anchor='w')
         ttk.Checkbutton(controls,text='Interpolare mișcare (grea, ≤720p)',variable=motion).pack(anchor='w')
-        ttk.Label(controls,text='AI/GPU: nevalidate pe hardware; CPU disponibil. FPS fără interpolare repetă cadre.',wraplength=250).pack(anchor='w',pady=2)
-        replies=Queue(maxsize=1);current={'busy':False,'images':None,'comparison':None}
+        ttk.Label(controls,text='AI/GPU: nevalidate pe hardware; CPU disponibil. FPS fără interpolare repetă cadre. La export, defectele structurale confirmate merg în Corupte cu Undo.',wraplength=250).pack(anchor='w',pady=2)
+        replies=Queue(maxsize=1);current={'busy':False,'images':None,'comparison':None,'revision':0}
         def refresh():
             if token!=self.sort_token:return
             try:
-                ok,value=replies.get_nowait();current['busy']=False
-                if not ok:status.set(str(value))
+                revision,ok,value=replies.get_nowait();current['busy']=False
+                if revision!=current['revision']:status.set('Selecție schimbată. Rezultatul anterior rămâne în destinația inițială dacă a fost creat.')
+                elif not ok:status.set(str(value))
                 elif value.comparison:
                     # Keep just two bounded Tk stills. Motion comparison is
                     # the exported 640x180 before/after video.
                     before=tk.PhotoImage(data=value.before,format='PPM',master=self)
                     after=tk.PhotoImage(data=value.after,format='PPM',master=self)
                     if self.winfo_width()<1000:before=before.subsample(2);after=after.subsample(2)
-                    current['images']=(before,after);current['comparison']=value.comparison
+                    current['images']=(before,after);current['comparison']=(value.comparison,value.comparison_identity)
                     before_label.configure(image=before,text='Înainte',compound='top')
                     after_label.configure(image=after,text='După',compound='top')
                     status.set(f'Preview {value.elapsed:.1f}s; estimare clip complet {value.estimate:.0f}s (aproximativ). {value.comparison.name}')
@@ -861,38 +863,62 @@ class App(tk.Tk):
                 def num(key,typ=float):return typ(opts[key].get()) if opts[key].get().strip() else None
                 settings=EnhanceOptions(num('denoise',int),num('deblock',int),num('sharpen',int),num('brightness'),num('contrast'),num('saturation'),num('gamma'),stabilization.get(),num('height',int),num('fps'),motion.get())
                 start=num('start') or 0
+                revision=current['revision']
                 current['busy']=True;status.set('În procesare…')
                 def action(ctx):
                     try:
                         result=enhance_video(src,out,settings,ctx,preview=preview,start=start if preview else 0,state=self.state_dir)
-                        latest(replies,(True,result));return str(result.output)
-                    except Exception as e:latest(replies,(False,str(e)));raise
+                        latest(replies,(revision,True,result));return str(result.output)
+                    except Exception as e:latest(replies,(revision,False,str(e)));raise
                 if not self.submit('Video Enhance',action):current['busy']=False
             except (ValueError,TypeError) as e:status.set(str(e))
         buttons=ttk.Frame(right);buttons.pack(fill='x')
         ttk.Button(buttons,text='Preview',command=lambda:run(True)).pack(side='left')
         ttk.Button(buttons,text='Procesează clip complet',command=lambda:run(False)).pack(side='left')
+        def invalidate_preview(*_):
+            current['revision']+=1
+            if self.play_stop is not None:self.play_stop.set()
+            current['comparison']=None
+            current['images']=None
+            before_label.configure(image='')
+            after_label.configure(image='')
+            status.set('Generează un preview pentru selecția curentă.')
+        for var in (source,dest,*opts.values(),stabilization,motion):
+            var.trace_add('write',invalidate_preview)
+
         def open_preview():
-            path=current['comparison']
-            if not path:return
-            try:
-                if os.name=='nt':os.startfile(str(path))
-                else:messagebox.showinfo('Preview',str(path))
-            except OSError as e:status.set(str(e))
-        ttk.Button(right,text='Deschide video comparativ',command=open_preview).pack(anchor='w')
+            if current['busy'] or not current['comparison']:return
+            path,expected=current['comparison']
+            if self.play_stop is not None:self.play_stop.set()
+            stop=Event()
+            self.play_stop=stop
+            def play(ctx):
+                play_audio_video(path,list(expected),0,ctx,stop,duration=5)
+                return 'Comparație locală încheiată'
+            self.submit('Comparație înainte / după',play)
+        ttk.Button(right,text='Redă comparația local cu FFplay',command=open_preview).pack(anchor='w')
         self.after(100,refresh)
 
     def transform_screen(self,name):
         self.clear();ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
-        ttk.Label(self.body,text=name,style='Title.TLabel').pack(anchor='w')
+        scroll=ttk.Scrollbar(self.body,orient='vertical')
+        scroll.pack(side='right',fill='y')
+        canvas=tk.Canvas(self.body,highlightthickness=0,yscrollcommand=scroll.set)
+        canvas.pack(fill='both',expand=True)
+        scroll.configure(command=canvas.yview)
+        form=ttk.Frame(canvas)
+        item=canvas.create_window(0,0,window=form,anchor='nw')
+        form.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>',lambda e:canvas.itemconfigure(item,width=e.width))
+        ttk.Label(form,text=name,style='Title.TLabel').pack(anchor='w')
         source=tk.StringVar(); dest=tk.StringVar(value=str(Path.home()/'Desktop'/'Media Toolkit Results'))
-        self.path_field('Sursă',source,allow_folder=name in ('Video Converter','Frame Extractor','Thumbnail Fixer','Video Repair'));self.path_field('Destinație',dest,True)
+        self.path_field('Sursă',source,parent=form,allow_folder=name in ('Video Converter','Frame Extractor','Thumbnail Fixer','Video Repair'));self.path_field('Destinație',dest,True,parent=form)
         fields={};upscale=tk.BooleanVar(value=False);allow_estimate=tk.BooleanVar(value=False);recode=tk.BooleanVar(value=False);recover_frames=tk.BooleanVar(value=True)
-        compact=ttk.Frame(self.body) if name=='Video Converter' else None
+        compact=ttk.Frame(form) if name=='Video Converter' else None
         if compact:compact.pack(fill='x')
         def option(key,label,values=None,default=''):
             var=tk.StringVar(value=default);fields[key]=var
-            row=ttk.Frame(compact if compact else self.body)
+            row=ttk.Frame(compact if compact else form)
             if compact:
                 i=len(fields)-1;row.grid(row=i//2,column=i%2,sticky='ew',padx=3,pady=2)
                 compact.columnconfigure(i%2,weight=1)
@@ -903,13 +929,14 @@ class App(tk.Tk):
             widget.pack(side='left',fill='x',expand=True)
             return widget
         if name=='Video Converter':
-            ttk.Button(self.body,text='Coada de conversii salvată',command=self.conversion_queue_screen).pack(anchor='w')
+            ttk.Button(form,text='Coada de conversii salvată',command=self.conversion_queue_screen).pack(anchor='w')
             fmt=option('format','Format',tuple(FORMATS),'mp4')
             option('quality','Calitate',QUALITY,'Maximă')
             video=option('video','Codec video',('Auto','Copy',*FORMATS['mp4'][0]),'Auto')
             audio=option('audio','Codec audio',('Auto','Copy','Fără audio',*FORMATS['mp4'][1]),'Auto')
             option('scale','Înălțime (px)');option('fps','FPS opțional')
             option('size','Țintă MiB (aprox.)')
+            option('subtitles','Subtitrări',('Omite','Copiere strictă'),'Omite')
             def refresh_codecs(*_):
                 v,a,_,_=FORMATS[fields['format'].get()]
                 vv=('Auto','Copy',*v);aa=('Auto','Copy','Fără audio',*a)
@@ -917,18 +944,18 @@ class App(tk.Tk):
                 if fields['video'].get() not in vv:fields['video'].set('Auto')
                 if fields['audio'].get() not in aa:fields['audio'].set('Auto')
             fields['format'].trace_add('write',refresh_codecs)
-            ttk.Checkbutton(self.body,text='Permite upscale numai dacă ai ales înălțimea',variable=upscale).pack(anchor='w')
+            ttk.Checkbutton(form,text='Permite upscale numai dacă ai ales înălțimea',variable=upscale).pack(anchor='w')
         elif name=='Frame Extractor':
             option('format','Format cadre',('png','jpg','webp'),'png');option('interval','Interval secunde (gol=toate)');option('start','Început opțional');option('end','Sfârșit opțional')
             option('recovery','Decodare',('Strictă','Recuperare tolerantă'),'Strictă')
-            ttk.Checkbutton(self.body,text='Permite depășirea estimării, păstrează rezerva de disc',variable=allow_estimate).pack(anchor='w')
+            ttk.Checkbutton(form,text='Permite depășirea estimării, păstrează rezerva de disc',variable=allow_estimate).pack(anchor='w')
         elif name=='Thumbnail Fixer':
-            ttk.Checkbutton(self.body,text='Permite recodare MP4 (poate pierde calitate/subtitrări) dacă remux nu rezolvă',variable=recode).pack(anchor='w')
+            ttk.Checkbutton(form,text='Permite recodare MP4 (poate pierde calitate/subtitrări) dacă remux nu rezolvă',variable=recode).pack(anchor='w')
         elif name=='Video Repair':
-            reference=tk.StringVar();self.path_field('Untrunc local · model sau folder de modele (aceeași cameră/setări)',reference,allow_folder=True)
-            ttk.Checkbutton(self.body,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Doar video principal + audio, fără subtitrări sau alte fluxuri auxiliare; ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc opțional, audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
-        ttk.Label(self.body,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
+            reference=tk.StringVar();self.path_field('Untrunc local · model sau folder de modele (aceeași cameră/setări)',reference,allow_folder=True,parent=form)
+            ttk.Checkbutton(form,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal și audio. Copierea strictă oprește fișierul dacă subtitrările sunt incompatibile. Alte fluxuri auxiliare rămân în original, ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc opțional, audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
+        ttk.Label(form,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}
             if not a or not b:messagebox.showwarning('Media Toolkit','Alege sursa și destinația.');return
@@ -937,7 +964,7 @@ class App(tk.Tk):
                 def num(key,typ=float):return typ(opts[key]) if opts.get(key) else None
                 if name=='Video Converter':
                     if not messagebox.askyesno('Conversie','După conversie, originalul se mută în destinație. Fișierele goale sau cu defect structural confirmat pot ajunge în Corupte. Continui?'):return
-                    settings=Options(num('scale',int),num('fps'),opts['video'],opts['audio'],opts['quality'],num('size'),upscale.get())
+                    settings=Options(num('scale',int),num('fps'),opts['video'],opts['audio'],opts['quality'],num('size'),upscale.get(),opts['subtitles']=='Copiere strictă')
                     profile=self.profile.get()
                     with ConversionQueue(self.state_dir) as queue:
                         job_id=queue.create(src,out,opts['format'],settings,profile)
@@ -953,7 +980,7 @@ class App(tk.Tk):
                     action=lambda ctx:repair(src,out,self.state_dir,ctx,fallback,model or None)
                 self.submit(name,action)
             except (ValueError,TypeError,OSError,RuntimeError,sqlite3.Error) as e:messagebox.showerror('Media Toolkit',str(e))
-        ttk.Button(self.body,text='Pornește',command=begin).pack(anchor='w',pady=8)
+        ttk.Button(form,text='Pornește',command=begin).pack(anchor='w',pady=8)
 
     def schedule_conversion(self,job_id,profile):
         with self.conversion_lock:

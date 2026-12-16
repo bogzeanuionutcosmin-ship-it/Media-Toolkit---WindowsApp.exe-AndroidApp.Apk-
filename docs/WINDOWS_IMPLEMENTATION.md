@@ -376,3 +376,11 @@ Duplicate Video și Photo Strict adaugă patru decupaje deplasate, doar pentru r
 Jurnal și recuperare afișează pagini de 50 de operații în citire, cu filtru pentru stări neconfirmate, căi și erori. Nu reexecută operațiuni. Sorter, analiza duplicatelor și comparația manuală aleg explicit primul video fără copertă atașată. Cache vizual v4 pentru schimbarea politicii. Test suplimentar pentru înlocuirea copiei înainte de eliminarea sursei.
 
 EXE acceptă --assemble-private cu bin local, raport separat și folder nou. Scriptul prepare-private.ps1 este inclus în manifest. CI exercită asamblarea în spațiul temporar al runnerului fără încărcarea runtime-ului, inclusiv test de sarcină Full HD. Instrucțiuni în WINDOWS_PORTABLE.md.
+
+## Windows milestone 58 — comparație locală, miniaturi și subtitrări
+
+Video Enhance deschide comparația prin FFplay local pe workerul unic, verifică identitatea și invalidează cadrele dacă se schimbă sursa, destinația sau setările. Thumbnail Fixer verifică identitatea rezultatului înainte și după interogările Shell și înainte de mutarea originalului. Fișierul de răspuns Shell se creează exclusiv. Ecranele Converter, Repair, Thumbnail și Frame Extractor permit derularea pe verticală.
+
+Converter are opțiunea persistentă Subtitrări / Copiere strictă. Implicit Omite păstrează comportamentul anterior și explică omisiunile în raport. La copiere se cer toate pistele de subtitrare compatibile, fără recodarea acestora. Se verifică numărul și codecurile la rezultat. Formatele permise sunt SubRip, ASS, SSA, WebVTT, DVD și PGS în MKV, mov_text în MOV/MP4 și WebVTT în WebM. Compatibilitatea efectivă depinde de FFmpeg. O incompatibilitate oprește acel fișier înainte de mutarea originalului. Fonturile atașate și fluxurile auxiliare nu sunt copiate. Decodarea strictă video și audio a rezultatului cere cel puțin un cadru real.
+
+Experiment offline reproducibil cu python tools/compare_long_seeks.py --report nou.json. Pe Linux, FFmpeg 7.1.5, 140/140 ancore RGB identice pe 120 s 1080p GOP lung, 45 s VFR 720p și 12 s UHD, toate cele trei niveluri. UHD Strict a durat 11,043 s la două intrări față de 8,891 s independent. Câștigurile nu sunt constante. Păstrăm căutările independente pentru acest domeniu. Rezultate în docs/benchmarks/LONG_SEEKS_M57_LINUX.json.

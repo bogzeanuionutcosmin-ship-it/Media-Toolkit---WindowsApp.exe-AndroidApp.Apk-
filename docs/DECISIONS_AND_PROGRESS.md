@@ -226,3 +226,8 @@ Bază main 3d1a461, CI 49932720724 verde. Folderul de modele Untrunc este indexa
 
 ### Windows checkpoint — milestone 57
 Benchmark local al versiunii 56, Linux, FFmpeg 7.1.5, 224 fișiere video sintetice Rapid. 128/128 perechi identificate, zero false pozitive și negative, 37,983 s inițial și 12,460 s la reluare, originale intacte. Raport în docs/benchmarks/VIDEO_DUPLICATES_M56_LINUX.json. Nu măsoară PC-ul proprietarului. Regresie locală intermediară 287 trecute din 292, cinci omise. Trei teste suplimentare de asamblare trecute. AI dezactivat, Android amânat.
+
+### Windows checkpoint — milestone 58
+Commit 98b52dacb343ca7fc6ffe4f1471e948f6e8352d1, CI Windows 49935358979 reușit, inclusiv asamblarea offline prin EXE și scriptul separat. Artefact dev 17062087717 și raport 17062167630. Validare locală aferentă pe Linux 290 trecute, 5 omise, 600/600 cadre sintetice Full HD, autotest 10 trecute plus Shell manual. CI Windows 49934792206 și benchmark 49934792234 pentru afbef93 reușite. Milestone 58 adaugă protecții de identitate la miniaturi, comparație FFplay locală și copiere strictă opțională a subtitrărilor. Rezultatele verificărilor Windows pe runner nu confirmă încă utilizarea pe PC-ul țintă.
+
+Validare milestone 58 pe Linux, Python 3.12.14 și FFmpeg 7.1.5. 298 teste, 293 trecute, 5 exclusiv Windows omise, 69,481 s. Matricea locală a trecut 81/81 combinații ale celor nouă containere cu opțiuni implicite, clip sintetic de două secunde cu audio, decodare integrală și SHA-256 al originalului după Undo. Reproducere cu python tools/benchmark_conversion_matrix.py --report rezultat-nou.json. Date în docs/benchmarks/CONVERSION_MATRIX_M58_LINUX.json. Nu dovedește compatibilitatea tuturor codecurilor, variantelor de subtitrare sau înregistrărilor reale.
