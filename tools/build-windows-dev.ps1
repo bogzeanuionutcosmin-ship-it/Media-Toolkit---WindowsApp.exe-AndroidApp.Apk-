@@ -33,6 +33,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Private runtime staging failed.' }
         'Private development runtime; do not redistribute without matching source, notices and license review.' |
             Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
+        & $Python tools/runtime_provenance.py $localTools
+        if ($LASTEXITCODE -ne 0) { throw 'Private runtime provenance inspection failed.' }
         $env:PATH = (Join-Path $env:SystemRoot 'System32') + ';' + $env:SystemRoot
         foreach ($name in @('ffmpeg.exe','ffprobe.exe','ffplay.exe')) {
             if (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue) {
