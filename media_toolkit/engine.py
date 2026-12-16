@@ -81,7 +81,7 @@ def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024, guard=None
 
 
 def probe(path, ctx):
-    raw=run_tool('ffprobe',['-v','error','-protocol_whitelist','file,pipe','-select_streams','v:0','-show_entries','stream=width,height,avg_frame_rate,codec_name,duration:format=format_name,duration','-of','json','-i',str(Path(path).absolute())],ctx,timeout=30)
+    raw=run_tool('ffprobe',['-v','error','-protocol_whitelist','file,pipe','-select_streams','v','-show_entries','stream=width,height,avg_frame_rate,r_frame_rate,codec_name,duration,start_time,nb_frames,pix_fmt:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation:format=format_name,duration,start_time','-of','json','-i',str(Path(path).absolute())],ctx,timeout=30)
     data=json.loads(raw); streams=data.get('streams',[])
     if not streams: raise MediaError('Niciun flux vizual detectat')
     s=streams[0]; f=data.get('format',{})
@@ -90,8 +90,31 @@ def probe(path, ctx):
         except (ValueError,TypeError): return None
     try: fps=float(Fraction(s.get('avg_frame_rate','0/0')))
     except (ValueError,ZeroDivisionError): fps=None
+    duration=numeric(f.get('duration')) or numeric(s.get('duration'))
+    # A deliberately narrow opt-in to batched short-clip sampling. Unknown,
+    # multi-video, rotated, attached-picture, offset and VFR-like metadata
+    # retain independent seeking. Equal rates/counts are not proof of CFR.
+    batch_safe=False
+    try:
+        count=int(s['nb_frames'])
+        rate=Fraction(s['r_frame_rate'])
+        average=Fraction(s['avg_frame_rate'])
+        span=float(s['duration'])
+        batch_safe=(len(streams)==1 and s.get('codec_name')=='h264'
+            and s.get('pix_fmt')=='yuv420p'
+            and f.get('format_name')=='mov,mp4,m4a,3gp,3g2,mj2'
+            and Path(path).suffix.lower() in ('.mp4','.m4v','.mov')
+            and numeric(s.get('start_time'))==0 and numeric(f.get('start_time'))==0
+            and not s.get('disposition',{}).get('attached_pic')
+            and not s.get('tags',{}).get('rotate') and not s.get('side_data_list')
+            and 0<count<=480 and rate==average and rate>0 and fps is not None
+            and duration is not None and abs(span-duration)<=.001
+            and abs(float(count/rate)-span)<=.001)
+    except (ValueError,TypeError,KeyError,ZeroDivisionError,OverflowError):
+        pass
     return {'width':s.get('width'), 'height':s.get('height'), 'fps':fps,
-            'duration':numeric(f.get('duration')) or numeric(s.get('duration')), 'codec':s.get('codec_name'), 'format':f.get('format_name')}
+            'duration':duration, 'codec':s.get('codec_name'), 'format':f.get('format_name'),
+            'batch_safe':batch_safe}
 
 
 def ffmpeg(args,ctx,timeout=None,guard=None):

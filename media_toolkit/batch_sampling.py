@@ -1,7 +1,8 @@
-"""Experimental bounded batch decoder for generated-media evaluation.
+"""Bounded short-clip batch decoder.
 
-Not called by the production duplicate scanner. Never substitute unverified
-batch frames into a persistent visual cache or an automatically applied plan.
+The production caller additionally requires conservative stream metadata;
+unsupported or failed batches use independent seeking. The wider eligible()
+predicate is also used by the generated-media comparison tool.
 """
 import math
 from pathlib import Path
@@ -34,8 +35,8 @@ def eligible(meta,times):
 def batch_frames(path,meta,times,ctx):
     """Return one RGB frame per requested anchor, or reject the entire batch.
 
-    Metadata bounds constrain the experiment, not arbitrary malformed media.
-    Source must be a generated fixture with one ordinary video stream.
+    Metadata bounds are not proof against arbitrary malformed media.
+    Production callers must also enforce batch_safe from probe().
     """
     if not eligible(meta,times):raise ValueError('Batch sampling bounds exceeded')
     ctx.check()

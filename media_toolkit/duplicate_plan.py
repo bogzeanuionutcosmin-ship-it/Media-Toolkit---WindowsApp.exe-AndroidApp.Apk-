@@ -19,6 +19,7 @@ from .engine import ffmpeg, find_tool, probe, MediaError
 from .files import Journal, digest, identity, occupied, available
 from .similarity import LEVELS, bands, distance, match
 from .visual_cache import optional_cache
+from .batch_sampling import eligible as batch_eligible, batch_frames
 from .visual_transforms import (sample, variants, paired_keys, plain_keys, sequence, CROPS,
     CORNERS, corner_match, color_shift_match, coarse_rgb_error, masked_corner_keys)
 
@@ -50,6 +51,27 @@ def rich_samples(path, kind, duration, level, ctx):
         if frame is not None:
             output.append(frame)
     return output
+
+
+def sample_media(path,kind,duration,level,meta,ctx,stats=None):
+    """Use bounded batch extraction only for the narrow approved metadata set."""
+    times=sample_times(kind,duration,level)
+    if kind=='video' and meta.get('batch_safe') is True and batch_eligible(meta,times):
+        try:
+            frames=batch_frames(path,meta,times,ctx)
+            output=[]
+            for t,rgb in zip(times,frames):
+                ctx.check()
+                frame=sample(t,rgb)
+                if frame is not None:output.append(frame)
+            if stats is not None:stats['batch']+=1
+            return output
+        except (MediaError,ValueError,OSError):
+            # Do not keep partial batch data or swallow cooperative cancellation.
+            ctx.check()
+            if stats is not None:stats['fallback']+=1
+    if stats is not None:stats['independent']+=1
+    return rich_samples(path,kind,duration,level,ctx)
 
 
 def color_error(a, b):
@@ -216,7 +238,7 @@ def finite(value):
         return 0
 
 
-def analyze_index(index, kind, level, ctx, total, cache=None):
+def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=None):
     db=index.db
     db.executescript('''CREATE TABLE details(id INTEGER PRIMARY KEY, rep INTEGER, family INTEGER,
       ident TEXT, status TEXT, error TEXT DEFAULT '', pixels INTEGER DEFAULT 0, fps REAL DEFAULT 0,
@@ -273,7 +295,7 @@ def analyze_index(index, kind, level, ctx, total, cache=None):
                 duration=finite(meta['duration']) if kind=='video' else 0.
                 fps=finite(meta['fps']) if kind=='video' else 0.
                 if not pixels or (kind=='video' and not duration):raise ValueError('Metadate vizuale insuficiente')
-                sig=rich_samples(path,kind,duration,level,ctx)
+                sig=sample_media(path,kind,duration,level,meta,ctx,sampling_stats)
                 if digest(path,ctx)!=content_hash or identity(path)!=expected:
                     raise ValueError('Conținut schimbat la analiză')
                 if cache:cache.put(path,expected,kind,level,pixels,duration,fps,sig,ctx,content_hash=content_hash)
@@ -464,8 +486,10 @@ def full_duplicates(root,state,kind,level,recursive,ctx,*,apply=True):
         plan.execute('PRAGMA cache_size=-8192');plan.execute('PRAGMA temp_store=FILE')
         with Catalog(state) as index,optional_cache(state,tool_paths) as cache:
             total=index.scan(root,ctx,recursive,kind)
-            analyze_index(index,kind,level,ctx,total,cache)
+            sampling_stats={'batch':0,'fallback':0,'independent':0}
+            analyze_index(index,kind,level,ctx,total,cache,sampling_stats)
             plan_moves(index,plan,root,kind,ctx)
+            plan.executemany('INSERT INTO run VALUES(?,?)',[(f'sampling_{k}',str(v)) for k,v in sampling_stats.items()])
             if cache:
                 plan.executemany('INSERT INTO run VALUES(?,?)',[('cache_hits',str(cache.hits)),('cache_misses',str(cache.misses))])
         plan.execute("INSERT INTO run VALUES('level',?)",(level,));plan.commit()

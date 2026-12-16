@@ -179,3 +179,6 @@ Stage 42 native 49710424674 green: 231/231, both frozen variants. Executed local
 
 ### Windows checkpoint — milestone 44
 Stage 43 native 233/233; six-fixture Windows batch experiment 30/30 exact. Latest 224-file baseline 122/128 matches, zero false positives, six misses, 144.736/54.226 s. Shared unchanged anchor policy and experimental bounded batch adapter, paired same-corpus comparison of every raw RGB frame from distinct byte streams. Five new regressions and full comparison CI pending. Production sampler/cache unchanged; no AI/APK/public release.
+
+### Windows checkpoint — milestone 45
+Stage 44 238/238 native; paired collection 960/960 equal, 960→192 calls, 73.179→14.617 s sampling-only. Production bounded short H264 MP4 batch path enabled for conservative metadata subset; independent fallback, same grouping safety, cache version 3 and per-plan sampling counters. Five tests and production benchmark pending. No guarantee of arbitrary media equivalence or target hardware speed. No AI/APK/public release.

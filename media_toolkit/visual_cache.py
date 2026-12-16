@@ -18,7 +18,7 @@ from .files import identity,_journal_lock,digest
 from .jobs import Cancelled
 from .visual_transforms import RGB_BYTES
 
-VERSION=2
+VERSION=3  # sampling policy changed: do not mix legacy and batch signatures
 MAX_BYTES=64*1024*1024
 MAX_ROWS=8192
 MAX_RAW=192*1024

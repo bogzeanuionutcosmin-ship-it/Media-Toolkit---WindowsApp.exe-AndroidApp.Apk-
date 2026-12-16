@@ -20,7 +20,7 @@ from time import perf_counter
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from media_toolkit import duplicate_plan
+from media_toolkit import duplicate_plan,batch_sampling
 from media_toolkit.engine import ffmpeg
 from media_toolkit.jobs import Context, PROFILES, runtime_profile
 from media_toolkit.converter import disk_guard
@@ -121,10 +121,12 @@ def scan(root,state,truth,level,profile):
     started=perf_counter()
     # Count the actual visual decode calls without changing their arguments.
     with patch.object(duplicate_plan,'ffmpeg',wraps=duplicate_plan.ffmpeg) as decode, \
+         patch.object(batch_sampling,'ffmpeg',wraps=batch_sampling.ffmpeg) as batch_decode, \
          patch.object(duplicate_plan,'probe',wraps=duplicate_plan.probe) as probe:
         duplicate_plan.full_duplicates(root,state,'video',level,False,ctx,apply=False)
         elapsed=perf_counter()-started
-        decode_calls,probe_calls=decode.call_count,probe.call_count
+        decode_calls,probe_calls=decode.call_count+batch_decode.call_count,probe.call_count
+        batch_calls=batch_decode.call_count
     plans=set(state.glob('duplicate-plan-*.sqlite3'))-before
     if len(plans)!=1:raise RuntimeError('Expected exactly one new plan')
     path=plans.pop()
@@ -137,6 +139,10 @@ def scan(root,state,truth,level,profile):
         errors=db.execute('SELECT COUNT(*) FROM scan_errors').fetchone()[0]
     score.update(seconds=round(elapsed,3),files_per_second=round(len(truth)/max(elapsed,.000001),3),
                  visual_decode_calls=decode_calls,probe_calls=probe_calls,plan_bytes=path.stat().st_size,
+                 batch_decode_calls=batch_calls,independent_decode_calls=decode_calls-batch_calls,
+                 sampling_batch=int(info.get('sampling_batch','0')),
+                 sampling_fallback=int(info.get('sampling_fallback','0')),
+                 sampling_independent=int(info.get('sampling_independent','0')),
                  cache_hits=int(info.get('cache_hits','0')),cache_misses=int(info.get('cache_misses','0')),
                  strong_edges=edge_counts.get(1,0),review_edges=edge_counts.get(0,0),scan_errors=errors)
     if (state/'journal.sqlite3').exists():raise RuntimeError('Unexpected mutation journal in read-only benchmark')
