@@ -12,7 +12,7 @@ from fractions import Fraction
 
 from .catalog import Catalog
 from .engine import ffmpeg, run_tool, MediaError
-from .files import Journal, available, identity, publish_file, route_empty_media
+from .files import Journal, available, identity, publish_file
 from .jobs import Cancelled
 
 # Container/encoder allowlists, not a promise that every installed FFmpeg
@@ -72,7 +72,7 @@ def finite(value):
 
 def inspect(path,ctx):
     raw=run_tool('ffprobe',['-v','error','-protocol_whitelist','file,pipe',
-       '-show_entries','stream=index,codec_type,codec_name,width,height,avg_frame_rate,duration:stream_disposition=attached_pic:stream_side_data=rotation:format=duration,format_name',
+       '-show_entries','stream=index,codec_type,codec_name,width,height,avg_frame_rate,duration,sample_rate,channels:stream_disposition=attached_pic:stream_side_data=rotation:format=duration,format_name',
        '-of','json','-i',str(Path(path).absolute())],ctx,timeout=30)
     info=json.loads(raw);streams=info.get('streams',[])
     videos=[s for s in streams if s.get('codec_type')=='video' and not s.get('disposition',{}).get('attached_pic')]
@@ -88,7 +88,8 @@ def inspect(path,ctx):
     except (ValueError,ZeroDivisionError,TypeError):fps=None
     duration=finite(info.get('format',{}).get('duration')) or finite(video.get('duration'))
     return {'video':video,'audio':audios,'duration':duration,'fps':fps,'width':width,'height':height,
-            'display_w':display_w,'display_h':display_h,'format':info.get('format',{}).get('format_name','')}
+            'display_w':display_w,'display_h':display_h,'format':info.get('format',{}).get('format_name',''),
+            'omitted':[s.get('codec_type','?') for s in streams if s is not video and s.get('codec_type')!='audio']}
 
 
 def validate_options(ext,options):
@@ -241,17 +242,23 @@ def convert_item(src,destination,ext,ctx,state,options,root=None,expected=None,*
     src=Path(src).absolute();destination=Path(destination).absolute();state=Path(state);ext=ext.lower()
     validate_options(ext,options);before=identity(src)
     if expected is not None and (before if len(expected)==4 else before[2:])!=list(expected):raise ValueError('Fișier schimbat după inventar')
-    if before[2]==0:
+    try:
+        if not before[2]:raise MediaError('Fișier gol')
+        info=inspect(src,ctx)
+    except MediaError:
+        from .media_health import structural_damage
+        damage=structural_damage(src,before)
+        if not damage:raise
+        kind='corrupt-confirmed' if before[2] else 'corrupt-empty'
+        target=src
         if src.parent.name.casefold()!='corupte':
             with Journal(state/'journal.sqlite3') as journal:
+                target=available(Path(root or src.parent)/'Corupte'/src.name)
                 if checkpoint:
-                    target=available(Path(root or src.parent)/'Corupte'/src.name)
                     floor=journal.db.execute('SELECT COALESCE(MAX(id),0) FROM operations').fetchone()[0]
                     checkpoint('quarantining',original=str(target),floor=floor)
-                    journal.move(src,target,ctx,kind='corrupt-empty',expected=before)
-                else:route_empty_media(src,root or src.parent,journal,ctx,expected=before)
-        return Conversion(src,None,None,'corrupt-empty',detail='Fișier gol; mutat în Corupte comun')
-    info=inspect(src,ctx)
+                journal.move(src,target,ctx,kind=kind,expected=before)
+        return Conversion(src,None,target,kind,detail=f'{damage} · {target}')
     if not info['duration']:raise MediaError('Durată sursă necunoscută; original păstrat')
     destination=direct_directory(destination);guard=disk_guard(destination)
     out=available(destination/(src.stem+'_Converted.'+ext))
@@ -282,6 +289,8 @@ def convert_item(src,destination,ext,ctx,state,options,root=None,expected=None,*
     if identity(out)!=verified_ident:raise MediaError('Rezultat schimbat după publicare; original păstrat')
     actual=out.stat().st_size;original=src
     detail=used+f'{actual/1024/1024:.2f} MiB'
+    if info.get('omitted'):
+        detail+='; fluxuri auxiliare omise (păstrate în original): '+', '.join(info['omitted'])
     if options.target_mb is not None:detail+=f'; țintă aproximativă {float(options.target_mb):.2f} MiB'
     desired=destination/src.name
     if desired!=src:
@@ -310,7 +319,7 @@ def convert(source,destination,ext,ctx,state,scale=None,fps=None,*,options=None)
     source=Path(source).absolute();destination=Path(destination).absolute();state=Path(state)
     opts=options or Options(scale,fps);ext=ext.lower();validate_options(ext,opts);state.mkdir(parents=True,exist_ok=True)
     fd,name=tempfile.mkstemp(prefix='conversion-',suffix='.csv',dir=state)
-    counts={'converted':0,'corrupt-empty':0,'output-only':0,'failed':0}
+    counts={'converted':0,'corrupt-confirmed':0,'corrupt-empty':0,'output-only':0,'failed':0}
     last=None
     with os.fdopen(fd,'w',encoding='utf-8-sig',newline='') as stream:
         writer=csv.writer(stream);writer.writerow(['sursă','rezultat','original','stare','mod','octeți rezultat','detalii'])
@@ -333,8 +342,8 @@ def convert(source,destination,ext,ctx,state,scale=None,fps=None,*,options=None)
                 total=index.scan(source,ctx,False,'video')
                 for i,row in enumerate(index.rows('video'),1):
                     process(row[1],source,row[2:4])
-                    ctx.progress(i,total,f"Convertite: {counts['converted']}; erori: {counts['failed']}; goale: {counts['corrupt-empty']}")
+                    ctx.progress(i,total,f"Convertite: {counts['converted']}; erori: {counts['failed']}; corupte: {counts['corrupt-confirmed']}; goale: {counts['corrupt-empty']}")
     summary=(f"Convertite: {counts['converted']}; rezultate fără mutare confirmată: {counts['output-only']}; "
-             f"goale: {counts['corrupt-empty']}; erori: {counts['failed']}. Raport: {name}")
+             f"corupte: {counts['corrupt-confirmed']}; goale: {counts['corrupt-empty']}; erori: {counts['failed']}. Raport: {name}")
     if last and sum(counts.values())==1:summary+=f" · {last.output or ''} · {last.mode} · {last.detail}"
     return summary

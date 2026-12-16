@@ -10,7 +10,7 @@ from .similarity import signature, bands, distance
 SIDE=27
 RGB_BYTES=SIDE*SIDE*3
 ORIENTATIONS=('flip-h','flip-v','rotate-90','rotate-180','rotate-270','transpose','transverse')
-CROPS={'Rapid':('crop-3',),'Medie':('crop-2','crop-3'),'Strict':('crop-2','crop-3','crop-4','crop-5')}
+CROPS={'Rapid':('crop-3',),'Medie':('crop-2','crop-3'),'Strict':('crop-2','crop-3','crop-4','crop-5','crop-offset-left','crop-offset-right','crop-offset-top','crop-offset-bottom')}
 
 
 # Identical integer luminance calculation, with channel sums in native
@@ -46,16 +46,16 @@ def orientation_map(name):
                  for sx,sy in (transform(x,y),))
 
 
-@lru_cache(maxsize=4)
-def crop_map(margin):
+@lru_cache(maxsize=8)
+def crop_map(margin, dx=0, dy=0):
     # Bilinear center sampling: maps destination pixel centers to the inner
     # square of the existing thumbnail. Fixed-point weights, bounded cache.
     scale=SIDE-2*margin
     coords=[]
     for y in range(SIDE):
         for x in range(SIDE):
-            sx=margin+(x+.5)*scale/SIDE-.5
-            sy=margin+(y+.5)*scale/SIDE-.5
+            sx=margin+dx+(x+.5)*scale/SIDE-.5
+            sy=margin+dy+(y+.5)*scale/SIDE-.5
             x0,y0=int(sx),int(sy)
             fx,fy=round((sx-x0)*256),round((sy-y0)*256)
             p=(y0*SIDE+x0)*3
@@ -68,7 +68,12 @@ def transform_rgb(rgb,name):
         return b''.join(rgb[p:p+3] for p in orientation_map(name))
     if name.startswith('crop-'):
         out=bytearray(RGB_BYTES)
-        for i,(p,a,b,c,d) in enumerate(crop_map(int(name[5:]))):
+        if name.startswith('crop-offset-'):
+            offsets={'left':(-2,0),'right':(2,0),'top':(0,-2),'bottom':(0,2)}
+            mapping=crop_map(3,*offsets[name[12:]])
+        else:
+            mapping=crop_map(int(name[5:]))
+        for i,(p,a,b,c,d) in enumerate(mapping):
             for channel in range(3):
                 j=p+channel
                 out[i*3+channel]=(rgb[j]*a+rgb[j+3]*b+rgb[j+SIDE*3]*c+rgb[j+SIDE*3+3]*d+32768)//65536

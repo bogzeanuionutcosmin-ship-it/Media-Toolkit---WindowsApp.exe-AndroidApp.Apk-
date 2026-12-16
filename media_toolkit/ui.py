@@ -864,7 +864,7 @@ class App(tk.Tk):
                 current['busy']=True;status.set('În procesare…')
                 def action(ctx):
                     try:
-                        result=enhance_video(src,out,settings,ctx,preview=preview,start=start if preview else 0)
+                        result=enhance_video(src,out,settings,ctx,preview=preview,start=start if preview else 0,state=self.state_dir)
                         latest(replies,(True,result));return str(result.output)
                     except Exception as e:latest(replies,(False,str(e)));raise
                 if not self.submit('Video Enhance',action):current['busy']=False
@@ -925,9 +925,9 @@ class App(tk.Tk):
         elif name=='Thumbnail Fixer':
             ttk.Checkbutton(self.body,text='Permite recodare MP4 (poate pierde calitate/subtitrări) dacă remux nu rezolvă',variable=recode).pack(anchor='w')
         elif name=='Video Repair':
-            reference=tk.StringVar();self.path_field('Model opțional (Untrunc local, aceeași cameră/setări)',reference)
+            reference=tk.StringVar();self.path_field('Untrunc local · model sau folder de modele (aceeași cameră/setări)',reference,allow_folder=True)
             ttk.Checkbutton(self.body,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal + audio; ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON și original intact.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Doar video principal + audio, fără subtitrări sau alte fluxuri auxiliare; ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc opțional, audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
         ttk.Label(self.body,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}
@@ -936,7 +936,7 @@ class App(tk.Tk):
             try:
                 def num(key,typ=float):return typ(opts[key]) if opts.get(key) else None
                 if name=='Video Converter':
-                    if not messagebox.askyesno('Conversie','După conversie, originalul se mută în destinație. Continui?'):return
+                    if not messagebox.askyesno('Conversie','După conversie, originalul se mută în destinație. Fișierele goale sau cu defect structural confirmat pot ajunge în Corupte. Continui?'):return
                     settings=Options(num('scale',int),num('fps'),opts['video'],opts['audio'],opts['quality'],num('size'),upscale.get())
                     profile=self.profile.get()
                     with ConversionQueue(self.state_dir) as queue:

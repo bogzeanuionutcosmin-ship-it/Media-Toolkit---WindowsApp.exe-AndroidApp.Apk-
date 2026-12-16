@@ -264,7 +264,16 @@ def auto_trim(source,destination,head,tail,ctx,state):
         def one(path,expected=None):
             nonlocal success,failed
             try:
-                with closing(make_index(path,ctx,state)) as index:
+                from .media_health import route_damaged
+                before=identity(path)
+                if expected is not None and before[2:]!=list(expected):raise MediaError('Sursă schimbată după inventar')
+                try:
+                    frames=make_index(path,ctx,state)
+                except MediaError:
+                    moved=route_damaged(path,before,state,ctx)
+                    if moved:raise MediaError(f'Original în {moved}')
+                    raise
+                with closing(frames) as index:
                     if expected is not None and index.before[2:]!=list(expected):raise MediaError('Sursă schimbată după inventar')
                     if head+tail>=index.duration:raise ValueError('Tăierea ar lăsa clipul gol')
                     out=cut_indexed(index,destination,index.frame_at(head),index.frame_at(index.duration-tail),ctx)

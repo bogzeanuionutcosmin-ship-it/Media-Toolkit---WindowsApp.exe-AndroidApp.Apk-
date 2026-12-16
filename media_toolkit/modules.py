@@ -8,6 +8,7 @@ from .catalog import Catalog
 from .engine import probe, MediaError
 from .files import Journal, available, identity
 from .formats import detect_format
+from .media_health import structural_damage
 
 
 def category(row, mode, ctx):
@@ -37,7 +38,7 @@ def _csv_value(value):
 def analyze(root, state, mode, recursive, ctx):
     root=Path(root).absolute();state=Path(state)
     if mode not in ('Format','Durată','FPS','Rezoluție'): raise ValueError('Mod necunoscut')
-    moved=skipped=failed=corrupt=scan_errors=0
+    moved=skipped=failed=corrupt=damaged=scan_errors=0
     state.mkdir(parents=True,exist_ok=True)
     fd,name=tempfile.mkstemp(prefix='analyzer-',suffix='.csv',dir=state)
     # Stream results to disk; no per-file list in RAM. The journal remains
@@ -59,13 +60,17 @@ def analyze(root, state, mode, recursive, ctx):
                     try:
                         ident=identity(src)
                         if ident[2:]!=[size,mtime]: raise ValueError('Fișier schimbat după scanare')
-                        if size==0:
+                        damage=structural_damage(src,ident) if row[4]=='video' and size else None
+                        if size==0 or damage:
+                            kind='corrupt-confirmed' if damage else 'corrupt-empty'
                             label='Corupte';dest=root/label/src.name
                             if src!=dest:
                                 dest=available(dest);destination=str(dest)
-                                operation=journal.move(src,dest,ctx,kind='corrupt-empty',expected=ident)
+                                operation=journal.move(src,dest,ctx,kind=kind,expected=ident)
                             else:destination=str(src)
-                            corrupt+=1;status='corrupt-empty';detail='Fișier gol confirmat'
+                            if damage:damaged+=1
+                            else:corrupt+=1
+                            status=kind;detail=damage or 'Fișier gol confirmat'
                         else:
                             label=category(row,mode,ctx)
                             if not label:
@@ -82,9 +87,9 @@ def analyze(root, state, mode, recursive, ctx):
                         failed+=1;status='error';detail=str(e)
                     record(p,destination,mode,label or '',status,detail,operation if operation is not None else '')
                     if i%ctx.profile.scan_batch==0:stream.flush()
-                    ctx.progress(i,n,f'Mutate: {moved} · omise: {skipped} · erori: {failed} · corupte: {corrupt}')
-            record('','',mode,'','completed',f'Mutate: {moved}; omise: {skipped}; corupte: {corrupt}; erori: {failed+scan_errors}','')
+                    ctx.progress(i,n,f'Mutate: {moved} · omise: {skipped} · erori: {failed} · corupte: {corrupt+damaged}')
+            record('','',mode,'','completed',f'Mutate: {moved}; omise: {skipped}; corupte: {corrupt+damaged}; erori: {failed+scan_errors}','')
         except Exception as e:
             record('','',mode,'','incomplete',str(e),'')
             raise
-    return f'Mutate: {moved}; omise: {skipped}; corupte (goale): {corrupt}; erori: {failed+scan_errors}. Undo disponibil. Raport CSV: {name}'
+    return f'Mutate: {moved}; omise: {skipped}; corupte (goale): {corrupt}; structurale: {damaged}; erori: {failed+scan_errors}. Undo disponibil. Raport CSV: {name}'

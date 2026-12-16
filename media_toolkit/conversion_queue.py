@@ -18,7 +18,7 @@ from .engine import MediaError
 from .files import Journal,identity,available,verified_presence,_journal_lock,direct_directory_identity
 from .jobs import Cancelled,PROFILES
 
-TERMINAL=('converted','corrupt-empty','output-only','failed','held')
+TERMINAL=('converted','corrupt-empty','corrupt-confirmed','output-only','failed','held')
 OPEN=('running','prepared','moving','quarantining')
 
 
@@ -163,13 +163,13 @@ class ConversionQueue:
             return
         with Journal(self.state/'journal.sqlite3') as journal:
             journal.reconcile(ctx)
-            kind='converter-original' if status=='moving' else 'corrupt-empty'
+            kind='converter-original' if status=='moving' else ('corrupt-confirmed' if json.loads(r['ident'])[2] else 'corrupt-empty')
             record=journal.db.execute('SELECT id,state FROM operations WHERE id>? AND src=? AND dst=? AND before=? AND kind=? ORDER BY id DESC LIMIT 1',
                                       (r['floor'],src,r['original'],r['ident'],kind)).fetchone()
             if status=='moving' and not _matches(r['output'],r['output_ident']):
                 self._update(item,'held',detail='Rezultat publicat schimbat/lipsă; nu se reia mutarea');return
             if record and record[1]=='confirmed' and journal.confirmed_at(record[0],src,r['original'],r['ident'],kind):
-                self._update(item,'converted' if status=='moving' else 'corrupt-empty',detail='Confirmat din jurnal după întrerupere');return
+                self._update(item,'converted' if status=='moving' else kind,detail='Confirmat din jurnal după întrerupere');return
             if intact and (record is None or record[1]=='aborted'):
                 if status=='quarantining':self._reset(item)
                 else:self._complete_original(r,job,ctx,journal)
@@ -241,7 +241,7 @@ class ConversionQueue:
                 remaining=sum(counts.get(s,0) for s in ('pending',*OPEN))
                 errors=self.job(job_id)['inventory_errors']
                 if errors:detail+=f'; erori inventar: {errors}'
-                status='paused' if remaining else 'completed-with-issues' if errors or any(counts.get(s,0) for s in ('held','failed','output-only','corrupt-empty')) else 'completed'
+                status='paused' if remaining else 'completed-with-issues' if errors or any(counts.get(s,0) for s in ('held','failed','output-only','corrupt-empty','corrupt-confirmed')) else 'completed'
                 report=self._report(job_id,ctx)
                 self._job_state(job_id,status,detail,report)
                 return f'Lucrare {job_id}: {status}; {detail}. Raport: {report}'

@@ -86,8 +86,15 @@ def _still(path,seconds,ctx):
     return b'P6\n300 180\n255\n'+data
 
 
-def enhance_video(source,destination,options,ctx,*,preview=False,start=0.):
-    source=Path(source).absolute();before=identity(source);meta=inspect(source,ctx)
+def enhance_video(source,destination,options,ctx,*,preview=False,start=0.,state=None):
+    source=Path(source).absolute();before=identity(source)
+    try:meta=inspect(source,ctx)
+    except MediaError:
+        if not preview:
+            from .media_health import route_damaged
+            moved=route_damaged(source,before,state,ctx)
+            if moved:raise MediaError(f'Original în {moved}')
+        raise
     if not meta['duration']:raise MediaError('Durată sursă necunoscută')
     start=float(start)
     if not math.isfinite(start) or start<0 or start>=meta['duration']:raise ValueError('Poziție preview invalidă')

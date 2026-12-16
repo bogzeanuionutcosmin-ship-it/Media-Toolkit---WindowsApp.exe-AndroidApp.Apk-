@@ -53,13 +53,15 @@ def move_file(source, dest, ctx, expected):
         raise ValueError(f'Fișier schimbat sau indisponibil: {source}')
     if occupied(dest):
         raise FileExistsError(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
     # Reject redirecting destination parents; user-selected root must be direct.
     for parent in (dest.parent, *dest.parent.parents):
         if parent.is_symlink() or (hasattr(os.path, 'isjunction') and os.path.isjunction(parent)):
             raise ValueError(f'Destinație redirecționată: {parent}')
+    direct_directory_identity(source.absolute().parent)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     def recheck():
         ctx.check()
+        direct_directory_identity(source.absolute().parent)
         if identity(source)!=expected:raise ValueError('Fișierul s-a schimbat înaintea mutării')
         if occupied(dest):raise FileExistsError(dest)
         for parent in (dest.parent,*dest.parent.parents):
@@ -83,12 +85,14 @@ def move_file(source, dest, ctx, expected):
         if digest(temp, ctx) != h.hexdigest() or identity(source) != expected:
             raise ValueError('Verificarea copiei a eșuat sau sursa s-a schimbat')
         shutil.copystat(source, temp)
-        ctx.check()
+        recheck()
+        staged = identity(temp)
         publish_file(temp, dest)
-        if identity(source) != expected:
+        ctx.check()
+        if identity(dest) != staged or identity(source) != expected:
             raise ValueError('Sursa s-a schimbat; am păstrat ambele exemplare')
         source.unlink()
-        return identity(dest)
+        return staged
     finally:
         temp.unlink(missing_ok=True)
 

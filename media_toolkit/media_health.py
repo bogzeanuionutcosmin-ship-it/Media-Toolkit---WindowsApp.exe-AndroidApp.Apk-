@@ -33,11 +33,17 @@ def mp4_structure(path):
                 length=struct.unpack('>Q',extra)[0];header=16
             elif length==0:length=size-pos
             if length<header:truncated=True;break
+            if kind==b'ftyp':
+                if length<header+8:return None
+                brand=f.read(4)
+                if brand not in (b'isom',b'iso2',b'mp41',b'mp42',b'qt  ',b'avc1',b'M4V ') and not brand.startswith(b'3gp'):
+                    return None
             seen.add(kind)
             if pos+length>size:truncated=True;break
             pos+=length
             if pos==size:break
         else:return None
+    if b'moov' not in seen and seen.intersection({b'meta',b'moof',b'styp'}):return None
     if b'ftyp' in seen and b'mdat' in seen:
         if b'moov' not in seen:return 'Container ISO BMFF fără moov (metadata/index lipsă)'
         if truncated:return 'Container ISO BMFF cu box trunchiat'
@@ -96,3 +102,23 @@ def quarantine(path,root,state,before,ctx):
     target=available(root/'Corupte'/path.name)
     with Journal(Path(state)/'journal.sqlite3') as journal:journal.move(path,target,ctx,kind='corrupt-confirmed',expected=before)
     return target
+
+
+def structural_damage(path, before):
+    """Only direct file evidence. A failed subprocess alone proves nothing."""
+    if identity(path) != before:
+        raise MediaError('Identitate sursă schimbată')
+    if not before[2]:
+        return 'Fișier gol'
+    if Path(path).suffix.lower() in ('.mp4', '.mov', '.m4v', '.3gp'):
+        return mp4_structure(path)
+    return None
+
+
+def route_damaged(path, before, state, ctx):
+    path = Path(path).absolute()
+    if state is None or path.parent.name.casefold() == 'corupte':
+        return None
+    if structural_damage(path, before):
+        return quarantine(path, path.parent, state, before, ctx)
+    return None

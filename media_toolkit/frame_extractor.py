@@ -16,6 +16,7 @@ from .converter import direct_directory,disk_guard,inspect,RESERVE
 from .engine import ffmpeg,find_tool,stop_process,MediaError
 from .files import available,identity
 from .jobs import Cancelled
+from .media_health import route_damaged
 
 CODECS={'png':('png',), 'jpg':('mjpeg','-q:v','2'), 'webp':('libwebp','-quality','90','-compression_level','3')}
 STAMP=re.compile(r'\bn:\s*\d+\s+pts:\s*(-?\d+|NOPTS)\s+pts_time:\s*(\S+)')
@@ -155,7 +156,7 @@ def decode(path,folder,fmt,interval,start,end,recovery,ctx,expected_count):
         finally:stop_process(p)
 
 
-def extract(path,destination,fmt,interval,ctx,start=None,end=None,recovery=False,allow_estimate=False,expected=None):
+def extract(path,destination,fmt,interval,ctx,start=None,end=None,recovery=False,allow_estimate=False,expected=None,*,state=None):
     interval,start,end=options(fmt,interval,start,end);path=Path(path).absolute();before=identity(path)
     if expected is not None and before[2:]!=list(expected):raise MediaError('Sursă schimbată după inventar')
     destination=direct_directory(destination);disk_guard(destination)
@@ -182,6 +183,11 @@ def extract(path,destination,fmt,interval,ctx,start=None,end=None,recovery=False
         summary.update(status=status,count=count,valid=valid,errors=errors,warnings=warnings,decoder_exit=code,
             detail='Sursă schimbată în timpul extragerii' if changed else 'Număr total real necunoscut pentru date pierdute; timestamp-uri relative selecției.')
         save()
+        if not changed and (code or errors or not valid or recovery):
+            moved=route_damaged(path,before,state,ctx)
+            if moved:
+                summary['original']=str(moved)
+                save()
         return Extraction(folder,valid,status,errors,warnings)
     except Cancelled:
         summary.update(status='cancelled',detail='Cadrele publicate atomic și jurnalul se păstrează; manifestul poate fi incomplet.')
@@ -199,7 +205,7 @@ def extract(path,destination,fmt,interval,ctx,start=None,end=None,recovery=False
 def frames(source,destination,image_format,interval,ctx,start=None,end=None,*,recovery=False,allow_estimate=False,state=None):
     source=Path(source).absolute();options(image_format,interval,start,end)
     if source.is_file():
-        r=extract(source,destination,image_format,interval,ctx,start,end,recovery,allow_estimate)
+        r=extract(source,destination,image_format,interval,ctx,start,end,recovery,allow_estimate,state=state)
         return f'{r.count} cadre → {r.folder}; {r.status}; erori decodor: {r.errors}. Raport în folder.'
     if not source.is_dir() or state is None:raise ValueError('Alege un fișier sau folder valid')
     state=direct_directory(state);fd,report=tempfile.mkstemp(prefix='extract-batch-',suffix='.csv',dir=state)
@@ -210,7 +216,7 @@ def frames(source,destination,image_format,interval,ctx,start=None,end=None,*,re
         for done,row in enumerate(index.rows('video'),1):
             ctx.check()
             try:
-                r=extract(row[1],destination,image_format,interval,ctx,start,end,recovery,allow_estimate,row[2:4])
+                r=extract(row[1],destination,image_format,interval,ctx,start,end,recovery,allow_estimate,row[2:4],state=state)
                 total_frames+=r.count
                 if r.status=='complete':success+=1
                 elif r.count:partial+=1

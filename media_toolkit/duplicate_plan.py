@@ -14,6 +14,7 @@ import shutil
 import tempfile
 
 from .catalog import Catalog
+from .media_health import structural_damage
 from .duplicates import letters, existing_number
 from .engine import ffmpeg, find_tool, probe, MediaError
 from .files import Journal, digest, identity, occupied, available
@@ -207,6 +208,9 @@ def compare_candidate(sig,previous,transformed,hints,kind,level,ctx):
             # Downsampling before a crop loses some information. Use a
             # conservative RGB gate and slightly wider hash radius.
             check=lambda a,b:distance(a,b)<=8 and color_error(a,b)<=15 and coarse_rgb_error(a,b)<=8
+            if name.startswith('crop-offset-'):
+                if strong_match(left,right,kind,level,check):weak='review:'+side+':'+name
+                continue
             if strong_match(left,right,kind,level,check):return 1,side+':'+name
         elif strong_match(left,right,kind,level):return 1,side+':'+name
         if weak is None and match(left,right,kind,LEVELS[level][1]):weak=side+':'+name
@@ -285,6 +289,7 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
             if before[2:]!=[size,mtime]:
                 raise ValueError('Fișier schimbat după inventar')
             status='empty' if size==0 else 'ok'
+            if size and kind=='video' and structural_damage(path,before):status='damaged'
             h=digest(path,ctx)
             if identity(path)!=before:
                 raise ValueError('Fișier schimbat la hash')
@@ -403,8 +408,8 @@ def plan_moves(index, plan, root, kind, ctx):
              FROM details d JOIN media m USING(id) WHERE family=? ORDER BY d.id''',(family,)):
             ctx.check();src=Path(source);dst=None
             category='held'
-            if status=='empty':
-                category='empty';dst=root/'Corupte'/f'{prefix}{number}{ext}'
+            if status in ('empty','damaged'):
+                category=status;dst=root/'Corupte'/f'{prefix}{number}{ext}'
             elif status=='ok':
                 if count>1:
                     category='exact' if reps==1 else 'probable'
@@ -559,7 +564,7 @@ def report_plan(plan,name,apply=True):
     cache_stats=dict(plan.execute("SELECT key,value FROM run WHERE key IN ('cache_hits','cache_misses')"))
     cache_note=f" Cache vizual: {cache_stats.get('cache_hits','0')} reutilizate, {cache_stats.get('cache_misses','0')} noi." if cache_stats else ''
     return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; probabile: {counts.get('probable',0)}; "
-            f"{'redenumite' if apply else 'redenumiri propuse'}: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; "
+            f"{'redenumite' if apply else 'redenumiri propuse'}: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; deteriorate: {counts.get('damaged',0)}; "
             f"nemodificate/neconfirmate: {held}; erori scanare: {errors}. Plan și rezultate: {name}." + cache_note + report_note)
 
 
@@ -588,7 +593,7 @@ def resume_duplicate_plan(path,state,ctx):
             if (not source.is_absolute() or not destination.is_absolute() or
                 source==destination or not Path(os.path.abspath(source)).is_relative_to(root) or
                 not Path(os.path.abspath(destination)).is_relative_to(root) or
-                category not in ('unique','exact','probable','empty') or len(json.loads(ident))!=4):
+                category not in ('unique','exact','probable','empty','damaged') or len(json.loads(ident))!=4):
                 raise ValueError('Plan invalid: cale sau identitate în afara sursei')
         apply_plan(plan,state,ctx,resume=True)
         return report_plan(plan,path)
