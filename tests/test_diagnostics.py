@@ -7,13 +7,34 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from media_toolkit.diagnostics import run_diagnostics,_encoder_names
+from media_toolkit.diagnostics import run_diagnostics,_encoder_names,_cpu_features,scalar_smoke
 from media_toolkit.engine import MediaError
 from media_toolkit.jobs import Cancelled
 from test_core import context
 
 
 class Diagnostics(unittest.TestCase):
+    def test_cpu_feature_report_is_explicit_about_scope(self):
+        result=_cpu_features()
+        self.assertIn('reported',result)
+        self.assertIn('not a CPU emulation',result['scope'])
+        self.assertTrue(all(v is None or type(v) is bool for v in result['reported'].values()))
+
+    def test_scalar_failure_is_reported_without_claiming_emulation(self):
+        with TemporaryDirectory() as tmp:
+            with patch('media_toolkit.diagnostics.ffmpeg',side_effect=MediaError('fixture failure')):
+                result=scalar_smoke(Path(tmp),context())
+            self.assertEqual(result['status'],'failed')
+            self.assertFalse(result['legacy_cpu_emulated'])
+            self.assertEqual(list(Path(tmp).iterdir()),[])
+
+    def test_scalar_cancellation_propagates(self):
+        with TemporaryDirectory() as tmp:
+            ctx=context();ctx.cancel.set()
+            with patch('media_toolkit.diagnostics.ffmpeg') as decode:
+                with self.assertRaises(Cancelled):scalar_smoke(Path(tmp),ctx)
+                decode.assert_not_called()
+
     def test_listing_variations_and_hyphenated_names(self):
         listing=b" V..... libvpx-vp9 VP9\r\n A.... aac AAC\n V = video\n V.... libx264 H264\n"
         self.assertEqual(_encoder_names(listing),{'libvpx-vp9','aac','libx264'})
@@ -43,6 +64,9 @@ class RealDiagnostics(unittest.TestCase):
             root=Path(tmp);report=run_diagnostics(root/'diagnostic.json',context())
             self.assertTrue(report['ready']);self.assertEqual(report['smoke']['status'],'pass')
             self.assertEqual((report['smoke']['frames'],report['smoke']['audio_tracks']),(50,1))
+            self.assertEqual(report['scalar_smoke']['status'],'pass',report['scalar_smoke'])
+            self.assertEqual(report['scalar_smoke']['frames'],20)
+            self.assertFalse(report['scalar_smoke']['legacy_cpu_emulated'])
             self.assertIn('libx264',report['capabilities']['configured_encoders_present'])
             self.assertTrue(report['tools']['ffmpeg']['available'])
             self.assertFalse(list(root.glob('.mt-doctor-*')))

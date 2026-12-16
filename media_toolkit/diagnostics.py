@@ -18,6 +18,58 @@ from .media_health import verified_video
 from .video_enhance import capabilities
 
 CORE_FILTERS=('scale','fps','select','trim','hqdn3d','deblock','unsharp','eq','deshake','minterpolate')
+# Windows SDK PF_* identifiers. The newer features require Windows 10
+# build 19041 or newer; false means not reported, not necessarily absent.
+CPU_FEATURES={'sse':6,'sse2':10,'sse3':13,'ssse3':36,'sse4_1':37,
+              'sse4_2':38,'avx':39,'avx2':40,'avx512f':41}
+
+
+def _cpu_features():
+    result={'method':'Windows IsProcessorFeaturePresent','reported':{},
+            'scope':'OS-reported features, not a CPU emulation or build requirement test'}
+    if os.name!='nt':
+        result['method']='unavailable on this platform'
+        return result
+    try:
+        from ctypes import wintypes
+        fn=ctypes.WinDLL('kernel32',use_last_error=True).IsProcessorFeaturePresent
+        fn.argtypes=[wintypes.DWORD];fn.restype=wintypes.BOOL
+        build=sys.getwindowsversion().build
+        result['windows_build']=build
+        result['reported']={name:(None if code>=36 and build<19041 else bool(fn(code)))
+                            for name,code in CPU_FEATURES.items()}
+    except (OSError,AttributeError,ValueError) as e:
+        result['error']=str(e)[:250]
+    return result
+
+
+def scalar_smoke(parent,ctx):
+    """Test FFmpeg's explicit scalar dispatch mode, not a legacy CPU emulator.
+
+    -cpuflags 0 affects FFmpeg dispatch, not every linked library or the
+    compiler's minimum instruction set. x264 asm=0 requests its own fallback.
+    """
+    ctx.check()
+    try:
+        with tempfile.TemporaryDirectory(prefix='.mt-scalar-',dir=parent) as tmp:
+            sample=Path(tmp)/'scalar.mp4';start=monotonic()
+            ffmpeg(['-cpuflags','0','-f','lavfi','-i','testsrc2=size=128x96:rate=20',
+                    '-f','lavfi','-i','sine=frequency=440:sample_rate=44100',
+                    '-t','1','-c:v','libx264','-preset','veryfast','-x264-params','asm=0',
+                    '-pix_fmt','yuv420p','-threads','1','-c:a','aac',sample],ctx,timeout=60)
+            ffmpeg(['-cpuflags','0','-xerror','-i',sample,'-map','0:v:0','-map','0:a:0',
+                    '-f','null','-'],ctx,timeout=60)
+            meta=verified_video(sample,ctx)
+            if (meta['width'],meta['height'],meta['decoded_frames'],len(meta['audio']))!=(128,96,20,1):
+                raise ValueError('Rezultat scalar diferit de fixture')
+            return {'status':'pass','frames':20,'audio_tracks':1,
+                    'seconds':round(monotonic()-start,3),
+                    'ffmpeg_cpuflags':'0','x264_asm_requested':'0',
+                    'legacy_cpu_emulated':False}
+    except Cancelled:raise
+    except Exception as e:
+        return {'status':'failed','error':str(e)[:1200],
+                'legacy_cpu_emulated':False}
 
 
 def _memory():
@@ -68,9 +120,10 @@ def run_diagnostics(output,ctx):
     ctx.check()
     report={'schema':1,'ready':False,'scope':'basic synthetic CPU preflight; not full compatibility/acceptance',
             'system':{'platform':platform.platform(),'machine':platform.machine(),'processor':platform.processor() or os.environ.get('PROCESSOR_IDENTIFIER',''),
-                      'logical_cpus':os.cpu_count(),'memory':_memory(),'python':platform.python_version(),
+                      'logical_cpus':os.cpu_count(),'memory':_memory(),'cpu_features':_cpu_features(),'python':platform.python_version(),
                       'frozen':bool(getattr(sys,'frozen',False)),'free_bytes_report_volume':shutil.disk_usage(parent).free},
-            'profile':ctx.profile.name,'threads':ctx.profile.threads,'tools':{},'capabilities':{},'smoke':{'status':'not-run'}}
+            'profile':ctx.profile.name,'threads':ctx.profile.threads,'tools':{},'capabilities':{},'smoke':{'status':'not-run'},
+            'scalar_smoke':{'status':'not-run','legacy_cpu_emulated':False}}
     for i,name in enumerate(('ffmpeg','ffprobe','ffplay')):
         ctx.progress(i,4,'Verificare '+name,force=True)
         report['tools'][name]=_version(name,ctx)
@@ -106,6 +159,9 @@ def run_diagnostics(output,ctx):
                 report['ready']=True
         except Cancelled:raise
         except Exception as e:report['smoke']={'status':'failed','error':str(e)[:1200]}
+        if report['ready']:
+            ctx.progress(3,4,'Test fallback CPU scalar sintetic',force=True)
+            report['scalar_smoke']=scalar_smoke(parent,ctx)
     else:report['smoke']={'status':'blocked','error':'FFmpeg și/sau ffprobe indisponibile'}
     ctx.check()
     fd,temp=tempfile.mkstemp(prefix='.mt-doctor-report-',suffix='.json',dir=parent)
@@ -121,4 +177,4 @@ def run_diagnostics(output,ctx):
 def doctor_report(state,ctx):
     path=available(Path(state)/'diagnostic.json')
     result=run_diagnostics(path,ctx)
-    return f"Test CPU de bază: {result['smoke']['status']}; FFplay: {'disponibil' if result['tools']['ffplay']['available'] else 'opțional lipsă'}. Raport: {path}"
+    return f"Test CPU de bază: {result['smoke']['status']}; fallback scalar: {result['scalar_smoke']['status']}; FFplay: {'disponibil' if result['tools']['ffplay']['available'] else 'opțional lipsă'}. Raport: {path}"

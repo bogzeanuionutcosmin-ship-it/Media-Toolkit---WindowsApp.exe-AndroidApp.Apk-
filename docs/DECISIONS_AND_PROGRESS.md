@@ -197,3 +197,6 @@ Stage 48 native 255/255; generated collection 128/128 pairs, zero false positive
 
 ### Windows checkpoint — milestone 50
 Stage 49 native 260/260 and strict frozen inventory passed. Private FFmpeg build provenance capture, mixed/nonfree runtime rejection, binary/DLL hashes and reported license included in manifest; four regression tests pending CI. Exact corresponding source and dependency review still unresolved; no public redistribution, hardware acceptance, AI activation or APK.
+
+### Windows checkpoint — milestone 51
+Stage 50 native 264/264, actual provenance and strict frozen variants passed (995/999). OS-reported CPU features and scalar-dispatch synthetic smoke added, frozen build gate plus provenance-only artifact; three tests pending CI. No old-CPU emulation or compatibility guarantee. Public distribution still gated by source/license evidence; no AI/APK/release.

@@ -58,6 +58,10 @@ try {
         if (-not $r.ready -or -not $r.system.frozen -or $r.smoke.frames -ne 50 -or $r.smoke.status -ne 'pass') {
             throw 'Frozen diagnostic result is not a verified synthetic CPU pass.'
         }
+        if ($r.scalar_smoke.status -ne 'pass' -or $r.scalar_smoke.frames -ne 20 -or $r.scalar_smoke.legacy_cpu_emulated) {
+            throw 'Frozen scalar-dispatch smoke failed.'
+        }
+        Write-Host ('Frozen scalar-dispatch PASS; seconds: ' + $r.scalar_smoke.seconds)
         if ($bundled) {
             foreach ($name in @('ffmpeg','ffprobe','ffplay')) {
                 $tool = $r.tools.$name

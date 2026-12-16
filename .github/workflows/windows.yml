@@ -45,3 +45,11 @@ jobs:
           $bin = python -c "from pathlib import Path; from media_toolkit.engine import find_tool; print(Path(find_tool('ffmpeg')).parent)"
           if ($LASTEXITCODE -ne 0) { throw 'Cannot locate installed CI media binaries' }
           ./tools/build-windows-dev.ps1 -SkipSourceTests -FFmpegBin $bin
+
+      - name: Retain private runtime provenance evidence only (no media binaries)
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFmpeg-private-runtime-provenance
+          path: dist/MediaToolkit/tools/runtime-provenance.json
+          if-no-files-found: error
+          retention-days: 14
