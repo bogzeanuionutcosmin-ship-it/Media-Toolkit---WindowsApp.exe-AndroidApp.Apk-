@@ -1,9 +1,9 @@
-"""Exact duplicate stage. Probable matching is a separate, not-yet-complete gate."""
+"""Exact duplicate stage with bounded whole-family SHA-256 preflight."""
 from pathlib import Path
 import re
 import os
 from .catalog import Catalog
-from .files import Journal, digest, identity, available, route_empty_media
+from .files import Journal, digest, identity, available, route_empty_media, direct_directory_identity
 
 
 def letters(index):
@@ -33,7 +33,8 @@ def existing_number(index, root, prefix, ctx):
 
 def exact_duplicates(root,state,kind,recursive,ctx):
     root=Path(root).absolute(); prefix='Video' if kind=='video' else 'Foto'
-    matches=groups=failed=corrupt=0
+    matches=groups=failed=corrupt=held_groups=partial_groups=0
+    direct_directory_identity(root)
     destination=root/'Duplicate exacte'
     with Catalog(state) as index,Journal(state/'journal.sqlite3') as journal:
         total=index.scan(root,ctx,recursive,kind)
@@ -61,26 +62,65 @@ def exact_duplicates(root,state,kind,recursive,ctx):
             if i%ctx.profile.scan_batch==0:index.db.commit()
             ctx.progress(i,total,f'Calcul hash · erori: {failed}')
         index.db.commit()
-        index.db.execute('CREATE TEMP TABLE duplicate_groups AS SELECT size,digest,MIN(id) AS first_id FROM media WHERE digest IS NOT NULL GROUP BY size,digest HAVING COUNT(*)>1')
+        index.db.execute('CREATE TEMP TABLE duplicate_groups AS SELECT size,digest,MIN(id) AS first_id,COUNT(*) AS members FROM media WHERE digest IS NOT NULL GROUP BY size,digest HAVING COUNT(*)>1')
         index.db.execute('CREATE INDEX temp.group_order ON duplicate_groups(first_id)')
         last=0
         while True:
-            group=index.db.execute('SELECT size,digest,first_id FROM duplicate_groups WHERE first_id>? ORDER BY first_id LIMIT 1',(last,)).fetchone()
+            group=index.db.execute('SELECT size,digest,first_id,members FROM duplicate_groups WHERE first_id>? ORDER BY first_id LIMIT 1',(last,)).fetchone()
             if not group:break
-            size,h,last=group; groups+=1
-            # Reserve a group identifier not already represented on disk. A prefix collision
-            # is avoided by a new number, not by clobbering older results.
+            size,h,last,members=group; groups+=1
+            query=('SELECT m.id,m.path,m.mtime,m.ext,i.dev,i.inode FROM media m '
+                   'JOIN identities i ON i.id=m.id WHERE m.size=? AND m.digest=? ORDER BY m.id')
+            # Stream a second complete content check for every member before
+            # moving any member. No group-sized Python allocation.
+            checked=0
+            try:
+                for _,path,mtime,ext,dev,inode in index.db.execute(query,(size,h)):
+                    ctx.check()
+                    expected=[int(dev),int(inode),size,mtime]
+                    direct_directory_identity(Path(path).parent)
+                    if identity(path)!=expected or digest(path,ctx)!=h or identity(path)!=expected:
+                        raise ValueError('Conținut schimbat după identificarea grupului')
+                    checked+=1
+                if checked!=members:
+                    raise ValueError('Inventar grup incomplet')
+                if destination.exists() or destination.is_symlink():
+                    direct_directory_identity(destination)
+                else:
+                    destination.mkdir()
+                    direct_directory_identity(destination)
+            except (OSError,ValueError):
+                held_groups+=1;failed+=members
+                ctx.progress(matches,total,f'Grup exact păstrat · erori: {failed}')
+                continue
+            # A new group number, no overwrite. A race after preflight can
+            # still interrupt a group: stop its remaining moves, retain Undo.
             number+=1
-            destination.mkdir(exist_ok=True)
-            # Path uniqueness is enforced by journal, even if an external program races.
             k=0
-            for row in index.db.execute('SELECT m.id,m.path,m.mtime,m.ext,i.dev,i.inode FROM media m JOIN identities i ON i.id=m.id WHERE m.size=? AND m.digest=? ORDER BY m.id',(size,h)):
-                ctx.check(); _,path,mtime,ext,dev,inode=row
+            for _,path,mtime,ext,dev,inode in index.db.execute(query,(size,h)):
+                ctx.check()
                 try:
-                    src=Path(path); expected=[int(dev),int(inode),size,mtime]
-                    if letters(k)=='ab':k+=1
-                    name=f'{prefix}{number}_{letters(k)}{ext}'; dest=available(destination/name)
-                    journal.move(src,dest,ctx,expected=expected); matches+=1; k+=1
-                except (OSError,ValueError):failed+=1
+                    src=Path(path);expected=[int(dev),int(inode),size,mtime]
+                    direct_directory_identity(src.parent)
+                    direct_directory_identity(destination)
+                    suffix=letters(k)
+                    if suffix=='ab':
+                        k+=1;suffix=letters(k)
+                    name=f'{prefix}{number}_{suffix}{ext}'
+                    dest=available(destination/name)
+                    journal.move(src,dest,ctx,expected=expected)
+                    matches+=1;k+=1
+                except (OSError,ValueError):
+                    # Some moves may already have succeeded. Do not retry
+                    # an uncertain journal operation or continue this group.
+                    completed=index.db.execute(
+                        'SELECT COUNT(*) FROM media WHERE size=? AND digest=? AND handled=1',(size,h)
+                    ).fetchone()[0]
+                    failed+=members-completed
+                    if completed:partial_groups+=1
+                    else:held_groups+=1
+                    break
+                index.db.execute('UPDATE media SET handled=1 WHERE path=?',(path,))
                 ctx.progress(matches,total,f'Grupuri exacte: {groups}; mutate: {matches}; erori: {failed}')
-    return f'Etapă exactă: {groups} grupuri; {matches} fișiere mutate; {corrupt} fișiere goale în Corupte; {failed} erori. Unice și probabile nemodificate.'
+    return (f'Etapă exactă: {groups} grupuri; {matches} fișiere mutate; {corrupt} fișiere goale în Corupte; '
+            f'{failed} erori. Grupuri păstrate: {held_groups}; grupuri parțiale: {partial_groups}. Unice și probabile nemodificate.')

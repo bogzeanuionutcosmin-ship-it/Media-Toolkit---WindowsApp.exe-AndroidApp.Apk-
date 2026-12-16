@@ -211,3 +211,6 @@ Personal-PC focus: common tool adapter uses bounded child process wait rather th
 
 ### Windows checkpoint — milestone 53
 Stage 52 native 271/271 and both frozen variants green. Local synthetic Full HD target workload, UI/CLI, CPU/RAM samples, time and verified frame count, no personal media/network; four tests pending. Foreground playback must be observed manually on owner's PC; no claim of actual target acceptance. No public release/AI/APK.
+
+### Windows checkpoint — milestone 54
+Stage 53 native 275/275, Full HD regression and frozen variants passed. Exact-only grouping now requires streamed full-family SHA-256 preflight, stops remainder after conflict, reports held/partial groups. Three new tests pending. Additional I/O for exact members; post-preflight races remain possible. Target acceptance not yet performed.
