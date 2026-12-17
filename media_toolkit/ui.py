@@ -34,6 +34,19 @@ MODULES = [('Duplicate Video','Identificare clipuri duplicate'),('Duplicate Phot
            ('Video Cut','Decupare precisă'),('Frame Extractor','Extragerea cadrelor'),
            ('Video Repair','Recuperarea videoclipurilor'),('Video Enhance','Îmbunătățire video')]
 
+PALETTE = {
+    'background': '#0A0F1E',
+    'surface': '#111A2B',
+    'surface_alt': '#17243A',
+    'field': '#0D1526',
+    'text': '#EAF0FC',
+    'muted': '#A4B2C9',
+    'blue': '#3B82F6',
+    'blue_hover': '#5594FF',
+    'blue_pressed': '#2563EB',
+    'border': '#26364F',
+}
+
 
 def state_dir():
     return Path(os.environ.get('LOCALAPPDATA') or Path.home()/'.local'/'share')/'MediaToolkit'
@@ -41,25 +54,90 @@ def state_dir():
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Media Toolkit — Windows development'); self.geometry('850x580'); self.minsize(680,480)
+        super().__init__(); self.title('Media Toolkit'); self.geometry('1100x760'); self.minsize(900,650)
         self.worker=Worker(); self.conversion_jobs={};self.conversion_lock=Lock(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_exact=None; self.cut_session=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
         self.profile=tk.StringVar(value='Echilibrat'); self.working=tk.StringVar(value='Pregătit'); self.detail=tk.StringVar()
         self.style=ttk.Style(self)
         if 'clam' in self.style.theme_names(): self.style.theme_use('clam')
-        self.style.configure('Title.TLabel',font=('Segoe UI',23,'bold'))
-        self.style.configure('Subtitle.TLabel',font=('Segoe UI',11))
-        header=ttk.Frame(self,padding=16); header.pack(fill='x')
-        ttk.Label(header,text='MEDIA TOOLKIT',style='Title.TLabel').pack(side='left')
-        ttk.Combobox(header,textvariable=self.profile,values=('Economic','Echilibrat','Maxim'),state='readonly',width=13).pack(side='right')
-        self.body=ttk.Frame(self,padding=(16,0,16,12)); self.body.pack(fill='both',expand=True)
-        bottom=ttk.Frame(self,padding=12); bottom.pack(fill='x',side='bottom')
-        ttk.Label(bottom,textvariable=self.working).pack(anchor='w'); ttk.Label(bottom,textvariable=self.detail,wraplength=730).pack(anchor='w')
-        self.progress=ttk.Progressbar(bottom,mode='determinate'); self.progress.pack(fill='x',pady=4)
-        ttk.Button(bottom,text='Anulează lucrarea activă',command=self.worker.cancel_current).pack(side='left')
-        ttk.Button(bottom,text='Undo ultima operațiune',command=self.undo).pack(side='right')
-        ttk.Button(bottom,text='Jurnal și recuperare',command=self.history).pack(side='right',padx=4)
+        self.configure(background=PALETTE['background'])
+        self.option_add('*Text.background',PALETTE['field'])
+        self.option_add('*Text.foreground',PALETTE['text'])
+        self.option_add('*Text.insertBackground',PALETTE['text'])
+        self.option_add('*Text.selectBackground',PALETTE['blue_pressed'])
+        self.option_add('*Canvas.background',PALETTE['background'])
+        self.option_add('*Canvas.highlightBackground',PALETTE['background'])
+        self.option_add('*Listbox.background',PALETTE['field'])
+        self.option_add('*Listbox.foreground',PALETTE['text'])
+        self.option_add('*Listbox.selectBackground',PALETTE['blue_pressed'])
+        self._configure_theme()
+        header=ttk.Frame(self,padding=(24,16,24,14),style='Header.TFrame'); header.pack(fill='x')
+        brand=ttk.Frame(header,style='Header.TFrame');brand.pack(side='left')
+        ttk.Label(brand,text='MT',style='LogoMark.TLabel',padding=(8,5)).pack(side='left',padx=(0,12))
+        brand_copy=ttk.Frame(brand,style='Header.TFrame');brand_copy.pack(side='left')
+        ttk.Label(brand_copy,text='MEDIA TOOLKIT',style='Brand.TLabel').pack(anchor='w')
+        ttk.Label(brand_copy,text='SPAȚIU DE LUCRU LOCAL',style='Eyebrow.TLabel').pack(anchor='w',pady=(2,0))
+        profile_box=ttk.Frame(header,style='Header.TFrame');profile_box.pack(side='right')
+        ttk.Label(profile_box,text='PROFIL DE LUCRU',style='Eyebrow.TLabel').pack(anchor='e',pady=(0,4))
+        ttk.Combobox(profile_box,textvariable=self.profile,values=('Economic','Echilibrat','Maxim'),state='readonly',width=16).pack(anchor='e')
+        self.body=ttk.Frame(self,padding=(24,0,24,12)); self.body.pack(fill='both',expand=True)
+        bottom=ttk.Frame(self,padding=(24,12,24,16),style='Bottom.TFrame'); bottom.pack(fill='x',side='bottom')
+        status=ttk.Frame(bottom,style='Bottom.TFrame');status.pack(fill='x')
+        ttk.Label(status,text='●',style='StatusDot.TLabel').pack(side='left',padx=(0,7))
+        ttk.Label(status,textvariable=self.working,style='Status.TLabel').pack(side='left')
+        ttk.Label(bottom,textvariable=self.detail,style='Detail.TLabel',wraplength=1020).pack(anchor='w',pady=(2,5))
+        self.progress=ttk.Progressbar(bottom,mode='determinate',style='Accent.Horizontal.TProgressbar'); self.progress.pack(fill='x',pady=(2,9))
+        ttk.Button(bottom,text='Anulează lucrarea activă',style='Secondary.TButton',command=self.worker.cancel_current).pack(side='left')
+        ttk.Button(bottom,text='Undo ultima operațiune',style='Secondary.TButton',command=self.undo).pack(side='right')
+        ttk.Button(bottom,text='Jurnal și recuperare',style='Secondary.TButton',command=self.history).pack(side='right',padx=6)
         self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.home(); self.after(150,self.poll)
+
+    def _configure_theme(self):
+        p=PALETTE;style=self.style
+        style.configure('.',background=p['background'],foreground=p['text'],font=('Segoe UI',10))
+        style.configure('TFrame',background=p['background'])
+        style.configure('Header.TFrame',background=p['background'])
+        style.configure('Bottom.TFrame',background=p['background'])
+        style.configure('TLabel',background=p['background'],foreground=p['text'],font=('Segoe UI',10))
+        style.configure('Title.TLabel',font=('Segoe UI',23,'bold'),foreground=p['text'])
+        style.configure('Subtitle.TLabel',font=('Segoe UI',11),foreground=p['muted'])
+        style.configure('Brand.TLabel',font=('Segoe UI',14,'bold'),foreground=p['text'])
+        style.configure('Eyebrow.TLabel',font=('Segoe UI',8,'bold'),foreground=p['muted'])
+        style.configure('LogoMark.TLabel',font=('Segoe UI',11,'bold'),foreground='#FFFFFF',background=p['blue'])
+        style.configure('Status.TLabel',font=('Segoe UI',10,'bold'),foreground=p['text'])
+        style.configure('StatusDot.TLabel',font=('Segoe UI',10,'bold'),foreground='#48D597')
+        style.configure('Detail.TLabel',font=('Segoe UI',9),foreground=p['muted'])
+        style.configure('Section.TLabel',font=('Segoe UI',11,'bold'),foreground=p['text'])
+        style.configure('CardDesc.TLabel',font=('Segoe UI',9),foreground=p['muted'])
+        style.configure('CardIndex.TLabel',font=('Segoe UI',9,'bold'),foreground=p['blue'],background=p['surface'])
+        style.configure('HeroTitle.TLabel',font=('Segoe UI',22,'bold'),foreground=p['text'],background=p['surface'])
+        style.configure('HeroCopy.TLabel',font=('Segoe UI',10),foreground=p['muted'],background=p['surface'])
+        style.configure('HeroEyebrow.TLabel',font=('Segoe UI',8,'bold'),foreground='#78AFFF',background=p['surface'])
+        style.configure('Hero.TFrame',background=p['surface'],relief='solid',borderwidth=1,bordercolor=p['border'])
+        style.configure('ModuleCard.TFrame',background=p['surface'],relief='solid',borderwidth=1,bordercolor=p['border'])
+        style.configure('TButton',background=p['surface_alt'],foreground=p['text'],bordercolor=p['border'],font=('Segoe UI',9,'bold'),padding=(10,7),relief='flat')
+        style.map('TButton',background=[('disabled',p['surface_alt']),('pressed',p['blue_pressed']),('active',p['blue_hover'])],foreground=[('disabled',p['muted'])])
+        style.configure('Secondary.TButton',background=p['surface_alt'],foreground=p['text'],bordercolor=p['border'],padding=(11,8))
+        style.map('Secondary.TButton',background=[('pressed',p['blue_pressed']),('active','#22334E')])
+        style.configure('Primary.TButton',background=p['blue'],foreground='#FFFFFF',bordercolor=p['blue'],padding=(14,10),font=('Segoe UI',10,'bold'))
+        style.map('Primary.TButton',background=[('disabled','#34445F'),('pressed',p['blue_pressed']),('active',p['blue_hover'])],foreground=[('disabled',p['muted'])])
+        style.configure('Module.TButton',background=p['surface'],foreground=p['text'],borderwidth=0,anchor='w',padding=(0,3),font=('Segoe UI',11,'bold'))
+        style.map('Module.TButton',background=[('pressed',p['surface']),('active',p['surface'])],foreground=[('active',p['blue_hover'])])
+        style.configure('TEntry',fieldbackground=p['field'],foreground=p['text'],insertcolor=p['text'],bordercolor=p['border'],lightcolor=p['blue'],darkcolor=p['border'],padding=7)
+        style.map('TEntry',fieldbackground=[('disabled',p['surface_alt']),('focus',p['field'])],bordercolor=[('focus',p['blue'])])
+        style.configure('TCombobox',fieldbackground=p['field'],foreground=p['text'],background=p['surface_alt'],arrowcolor=p['muted'],bordercolor=p['border'],padding=6)
+        style.map('TCombobox',fieldbackground=[('readonly',p['field']),('focus',p['field'])],foreground=[('readonly',p['text'])],selectbackground=[('readonly',p['field'])],selectforeground=[('readonly',p['text'])],background=[('active',p['blue_hover'])])
+        style.configure('TCheckbutton',background=p['background'],foreground=p['text'],font=('Segoe UI',9))
+        style.map('TCheckbutton',background=[('active',p['background'])],foreground=[('disabled',p['muted'])])
+        style.configure('Treeview',background=p['field'],fieldbackground=p['field'],foreground=p['text'],rowheight=27,bordercolor=p['border'])
+        style.map('Treeview',background=[('selected',p['blue_pressed'])],foreground=[('selected','#FFFFFF')])
+        style.configure('Treeview.Heading',background=p['surface_alt'],foreground=p['text'],font=('Segoe UI',9,'bold'),relief='flat')
+        style.map('Treeview.Heading',background=[('active',p['blue_pressed'])])
+        style.configure('TScrollbar',background=p['surface_alt'],troughcolor=p['background'],bordercolor=p['background'],arrowcolor=p['muted'])
+        style.configure('Accent.Horizontal.TProgressbar',background=p['blue'],troughcolor=p['surface_alt'],bordercolor=p['border'],lightcolor=p['blue'],darkcolor=p['blue'])
+        style.configure('TNotebook',background=p['background'],borderwidth=0)
+        style.configure('TNotebook.Tab',background=p['surface_alt'],foreground=p['muted'],padding=(12,7))
+        style.map('TNotebook.Tab',background=[('selected',p['blue_pressed']),('active',p['surface'])],foreground=[('selected','#FFFFFF'),('active',p['text'])])
 
     def clear(self):
         if self.play_stop is not None:self.play_stop.set();self.play_stop=None
@@ -73,15 +151,28 @@ class App(tk.Tk):
         for child in self.body.winfo_children(): child.destroy()
 
     def home(self):
-        self.clear(); ttk.Label(self.body,text='Alege modulul',style='Subtitle.TLabel').grid(row=0,column=0,sticky='w',pady=8)
-        tools=ttk.Frame(self.body);tools.grid(row=0,column=1,sticky='e',pady=8)
-        ttk.Button(tools,text='Diagnostic PC',command=lambda:self.submit('Diagnostic PC',lambda ctx:doctor_report(self.state_dir,ctx))).pack(side='left')
-        ttk.Button(tools,text='Test sarcină Full HD',command=lambda:self.submit('Test sarcină PC',lambda ctx:target_load_report(self.state_dir,ctx))).pack(side='left',padx=(4,0))
+        self.clear()
+        for column in range(3):self.body.columnconfigure(column,weight=1,uniform='module-column')
+        hero=ttk.Frame(self.body,padding=(22,19,22,19),style='Hero.TFrame');hero.grid(row=0,column=0,columnspan=3,sticky='ew',pady=(0,17))
+        hero_copy=ttk.Frame(hero,style='Hero.TFrame');hero_copy.pack(side='left',fill='both',expand=True)
+        ttk.Label(hero_copy,text='BIBLIOTECĂ MEDIA · PROCESARE LOCALĂ',style='HeroEyebrow.TLabel').pack(anchor='w',pady=(0,6))
+        ttk.Label(hero_copy,text='Toate instrumentele media, într-un singur loc',style='HeroTitle.TLabel').pack(anchor='w')
+        ttk.Label(hero_copy,text='Organizează, analizează, convertește și recuperează fișierele tale.',style='HeroCopy.TLabel').pack(anchor='w',pady=(7,0))
+        actions=ttk.Frame(hero,style='Hero.TFrame');actions.pack(side='right',anchor='center',padx=(18,0))
+        ttk.Button(actions,text='Test sarcină Full HD',style='Primary.TButton',command=lambda:self.submit('Test sarcină PC',lambda ctx:target_load_report(self.state_dir,ctx))).pack(fill='x')
+        ttk.Button(actions,text='Diagnostic PC',style='Secondary.TButton',command=lambda:self.submit('Diagnostic PC',lambda ctx:doctor_report(self.state_dir,ctx))).pack(fill='x',pady=(8,0))
+        section=ttk.Frame(self.body);section.grid(row=1,column=0,columnspan=3,sticky='ew',pady=(0,5))
+        ttk.Label(section,text='MODULE',style='Eyebrow.TLabel').pack(side='left')
+        ttk.Label(section,text='  10 instrumente disponibile',style='Section.TLabel').pack(side='left')
         for i,(name,desc) in enumerate(MODULES):
-            box=ttk.Frame(self.body,padding=7,relief='ridge'); box.grid(row=1+i//2,column=i%2,sticky='nsew',padx=4,pady=4)
-            ttk.Button(box,text=name,command=lambda n=name:self.open_module(n)).pack(fill='x')
-            ttk.Label(box,text=desc+' · preliminar').pack(anchor='w',pady=3)
-        self.body.columnconfigure(0,weight=1); self.body.columnconfigure(1,weight=1)
+            row=2+i//3;column=i%3
+            box=ttk.Frame(self.body,padding=(14,11,14,10),style='ModuleCard.TFrame')
+            box.grid(row=row,column=column,sticky='nsew',padx=(0 if column==0 else 6,0 if column==2 else 6),pady=6)
+            heading=ttk.Frame(box,style='ModuleCard.TFrame');heading.pack(fill='x')
+            ttk.Label(heading,text=f'{i+1:02d}',style='CardIndex.TLabel').pack(side='left',padx=(0,10))
+            ttk.Button(heading,text=name+'   ›',style='Module.TButton',command=lambda n=name:self.open_module(n)).pack(side='left',fill='x',expand=True)
+            ttk.Label(box,text=desc,style='CardDesc.TLabel').pack(anchor='w',padx=(27,0),pady=(4,0))
+        for row in range(2,6):self.body.rowconfigure(row,weight=1,uniform='module-row')
 
     def open_module(self,name):
         if name=='File Analyzer': self.analyzer()
@@ -952,9 +1043,9 @@ class App(tk.Tk):
         elif name=='Thumbnail Fixer':
             ttk.Checkbutton(form,text='Permite recodare MP4 (poate pierde calitate/subtitrări) dacă remux nu rezolvă',variable=recode).pack(anchor='w')
         elif name=='Video Repair':
-            reference=tk.StringVar();self.path_field('Untrunc local · model sau folder de modele (aceeași cameră/setări)',reference,allow_folder=True,parent=form)
+            reference=tk.StringVar();self.path_field('Clip de referință Untrunc · model sau folder (aceeași cameră/setări)',reference,allow_folder=True,parent=form)
             ttk.Checkbutton(form,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal și audio. Copierea strictă oprește fișierul dacă subtitrările sunt incompatibile. Alte fluxuri auxiliare rămân în original, ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc opțional, audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal și audio. Copierea strictă oprește fișierul dacă subtitrările sunt incompatibile. Alte fluxuri auxiliare rămân în original, ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Verifică miniatura prin Windows Shell, remux mai întâi, recodare doar dacă este permisă. Originale/Fixate după confirmarea miniaturii; corupte confirmate în Corupte comun.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc dacă este inclus în pachet sau instalat local și există un clip de referință compatibil. Audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
         ttk.Label(form,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}

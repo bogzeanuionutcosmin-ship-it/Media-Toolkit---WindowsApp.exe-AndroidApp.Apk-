@@ -8,6 +8,27 @@ from pathlib import Path
 
 @unittest.skipUnless(os.name=='nt','Native Windows UI smoke only')
 class WindowsUi(unittest.TestCase):
+    def test_blue_black_theme_and_home_modules(self):
+        from media_toolkit import ui
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ui,'state_dir',return_value=Path(tmp)):
+            app=ui.App()
+            try:
+                app.withdraw();app.update_idletasks()
+                self.assertEqual(app.title(),'Media Toolkit')
+                self.assertEqual(app.cget('background'),ui.PALETTE['background'])
+                self.assertEqual(app.style.lookup('TFrame','background'),ui.PALETTE['background'])
+                self.assertEqual(app.style.lookup('Primary.TButton','background'),ui.PALETTE['blue'])
+                self.assertEqual(app.style.lookup('Accent.Horizontal.TProgressbar','background'),ui.PALETTE['blue'])
+                pending=list(app.body.winfo_children());texts=[]
+                while pending:
+                    widget=pending.pop()
+                    if widget.winfo_class()=='TButton':texts.append(widget.cget('text'))
+                    pending.extend(widget.winfo_children())
+                for name,_ in ui.MODULES:
+                    self.assertTrue(any(text.startswith(name+'   ') for text in texts),name)
+            finally:
+                app.worker.close();app.destroy()
+
     def test_all_module_screens(self):
         from media_toolkit import ui
         with tempfile.TemporaryDirectory() as tmp, patch.object(ui,'state_dir',return_value=Path(tmp)):

@@ -1,8 +1,11 @@
-# Development build. Optional private local FFmpeg runtime; no automatic download or redistribution.
+# Development build. Optional local FFmpeg and hash-pinned Untrunc; no runtime download.
 param(
     [string]$Python = "python",
     [switch]$SkipSourceTests,
-    [string]$FFmpegBin = ''
+    [string]$FFmpegBin = '',
+    [string]$UntruncBin = '',
+    [string]$UntruncSource = '',
+    [string]$UntruncLicense = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -57,6 +60,11 @@ try {
     }
     $localTools = Join-Path $bundle 'tools'
     $bundled = -not [string]::IsNullOrWhiteSpace($FFmpegBin)
+    $untruncBundled = -not [string]::IsNullOrWhiteSpace($UntruncBin)
+    $untruncInputs = @($UntruncBin,$UntruncSource,$UntruncLicense)
+    if (($untruncInputs | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -notin @(0,3)) {
+        throw 'Untrunc requires its verified runtime folder, source archive and COPYING notice.'
+    }
     if ($bundled) {
         & $Python tools/stage_ffmpeg.py $FFmpegBin $localTools
         if ($LASTEXITCODE -ne 0) { throw 'Private runtime staging failed.' }
@@ -88,8 +96,34 @@ try {
         }
     } else {
         New-Item -ItemType Directory -Path $localTools -Force | Out-Null
-        'Local matching FFmpeg and ffprobe binaries may be placed here; FFplay is optional. No third-party media binaries included in this development artifact.' |
-            Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
+        if ($untruncBundled) {
+            'Untrunc CLI and its pinned runtime dependencies are bundled here. FFmpeg, ffprobe and ffplay remain external.' |
+                Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
+        } else {
+            'Local matching FFmpeg and ffprobe binaries may be placed here; FFplay is optional. No third-party media binaries included in this development artifact.' |
+                Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
+        }
+    }
+    if ($untruncBundled) {
+        & $Python tools/stage_untrunc.py $UntruncBin $localTools $UntruncSource $UntruncLicense
+        if ($LASTEXITCODE -ne 0) { throw 'Pinned Untrunc staging failed.' }
+        $untruncExe = Join-Path $localTools 'untrunc.exe'
+        $untruncHelp = (& $untruncExe -h 2>&1 | Out-String)
+        if ($untruncHelp -notmatch '(?i)(usage|reference|broken|help)') {
+            throw 'Bundled Untrunc did not load or return its CLI help.'
+        }
+        Write-Host 'Pinned Untrunc CLI loaded with adjacent dependencies.'
+        $beforeUntruncTestPath = $env:PATH
+        try {
+            if ($bundled) {
+                $env:PATH = $localTools + ';' + (Join-Path $env:SystemRoot 'System32') + ';' + $env:SystemRoot
+            } else {
+                $env:PATH = $localTools + ';' + $env:PATH
+            }
+            & $Python -m unittest discover -s tests -p test_untrunc_integration.py -v
+            if ($LASTEXITCODE -ne 0) { throw 'Real Untrunc synthetic repair integration failed.' }
+        } finally { $env:PATH = $beforeUntruncTestPath }
+        Write-Host 'Real Untrunc synthetic missing-moov repair PASS; both inputs remained unchanged.'
     }
 
     # Execute the actual frozen app, not the source interpreter.

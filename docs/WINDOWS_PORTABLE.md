@@ -2,6 +2,8 @@
 
 **Windows înainte de Android.** Pachetul curent este pentru testare, nu versiunea finală. Validarea GitHub Actions pe Windows nu înlocuiește verificarea i7-870 / 24 GB / GT 420 și a versiunii Windows efectiv instalate. Un pachet privat cu runtime media a fost construit local pe Windows la 17 decembrie 2026. Proveniența lui păstrează aprobarea de redistribuire dezactivată.
 
+Interfața curentă folosește o temă închisă, predominant bleumarin/negru cu accente albastre, pe meniul principal și ecranele modulelor. Pachetul este PyInstaller `onedir`, astfel că MediaToolkit.exe pornește aplicația din folderul său de lângă DLL-uri și fișierele runtime.
+
 Workflowul GitHub validează buildul, dar nu încarcă executabile noi. Pentru o versiune actuală, construiește pachetul local din sursă, conform secțiunii de mai jos. Artefactele vechi din Actions pot expira și pot conține o versiune anterioară.
 
 ## Configurare pentru utilizare locală, offline
@@ -38,9 +40,21 @@ Scriptul rulează testele sursei, compilează onedir, verifică executabilul rea
 
 Constructorul include în `licenses/` notificările Python, Tcl/Tk și PyInstaller găsite în instalarea locală și verifică hash-ul copierii. Când este furnizat `-FFmpegBin`, raportul `tools/runtime-provenance.json` consemnează binarele, hash-urile, configurația și textul de licență raportat de build. Aceste fișiere de notificare și proveniență nu înlocuiesc identificarea exactă a sursei corespunzătoare sau auditul licențelor tuturor bibliotecilor. Pachetul privat din 17 decembrie 2026 rămâne neaprobat pentru redistribuire. Workflow-ul GitHub verifică buildul fără să încarce executabile.
 
+Untrunc este opțional la build. Cu `-UntruncBin`, `-UntruncSource` și `-UntruncLicense`, constructorul acceptă numai CLI-ul x64 și cele șapte DLL-uri ale buildului Windows fixat la commitul upstream `80844ce6412488331c51c1a831cb6ca0ee073dde`, verifică SHA-256, copiază GPL-ul și arhiva sursă corespunzătoare și scrie `tools/untrunc-provenance.json`. Exemplu pentru fișiere deja descărcate și verificate:
+
+```powershell
+powershell -NoProfile -File tools/build-windows-dev.ps1 `
+  -FFmpegBin 'C:\FFmpeg\bin' `
+  -UntruncBin 'C:\Untrunc\untrunc_x64' `
+  -UntruncSource 'C:\Untrunc\untrunc-80844ce6412488331c51c1a831cb6ca0ee073dde-source.zip' `
+  -UntruncLicense 'C:\Untrunc\COPYING'
+```
+
+Executabilul aplicației îl găsește la `tools\untrunc.exe`. Nu este introdus în fișierul MediaToolkit.exe ca binar unic; lângă el rămân DLL-urile proprii Untrunc și dependențele onedir ale aplicației. CLI-ul este apelat numai când Video Repair încearcă o reparare pe baza unui clip de referință. Buildul upstream folosește propriul set de DLL-uri FFmpeg 3.3.4, separat de FFmpeg-ul pachetului. Testul `test_untrunc_integration.py` generează un MP4 sintetic trunchiat, verifică recuperarea reală și se asigură că referința și intrarea deteriorată rămân neschimbate. Nici sursele și nici executabilele private Untrunc nu sunt încărcate de workflow-ul GitHub.
+
 ## Dependențe și distribuție
 
-Pachetul de dezvoltare fără `-FFmpegBin` **nu include FFmpeg/ffprobe/ffplay**. Pentru un pachet final complet, verifică versiunea și configurația build-ului ales, licențele sale și ale bibliotecilor, obligațiile privind codul sursă corespunzător și notificările/licențele de distribuție. Nu presupune că orice build gratuit este redistribuibil în aceleași condiții. Verifică și licențele Python/Tk/PyInstaller și codec/patente pentru distribuția vizată.
+Pachetul de dezvoltare fără `-FFmpegBin` **nu include FFmpeg/ffprobe/ffplay**. Fără setul complet de trei parametri `-UntruncBin`, `-UntruncSource` și `-UntruncLicense`, nici Untrunc nu este inclus. Pentru orice distribuire, chiar dacă este doar o copie personală, păstrează codul sursă fixat și notificările corespunzătoare. Auditul licențelor și dependențelor rămâne separat de verificarea hash-urilor. Verifică și licențele Python/Tk/PyInstaller și codec/patente pentru distribuția vizată.
 
 Documentație primară:
 - FFmpeg: https://ffmpeg.org/legal.html și https://ffmpeg.org/doxygen/trunk/md_LICENSE.html
