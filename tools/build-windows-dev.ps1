@@ -62,7 +62,8 @@ try {
     $bundled = -not [string]::IsNullOrWhiteSpace($FFmpegBin)
     $untruncBundled = -not [string]::IsNullOrWhiteSpace($UntruncBin)
     $untruncInputs = @($UntruncBin,$UntruncSource,$UntruncLicense)
-    if (($untruncInputs | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -notin @(0,3)) {
+    $specifiedUntruncInputs = @($untruncInputs | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($specifiedUntruncInputs.Count -notin @(0,3)) {
         throw 'Untrunc requires its verified runtime folder, source archive and COPYING notice.'
     }
     if ($bundled) {
