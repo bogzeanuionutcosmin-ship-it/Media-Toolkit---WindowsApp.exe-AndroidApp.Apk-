@@ -1,13 +1,13 @@
 # Media Toolkit — pachet Windows de dezvoltare, nu release
 
-**Windows înainte de Android.** Pachetul curent este pentru testare, nu versiunea finală. Validarea GitHub Actions pe Windows nu înlocuiește verificarea i7-870 / 24 GB / GT 420 și a versiunii Windows efectiv instalate.
+**Windows înainte de Android.** Pachetul curent este pentru testare, nu versiunea finală. Validarea GitHub Actions pe Windows nu înlocuiește verificarea i7-870 / 24 GB / GT 420 și a versiunii Windows efectiv instalate. Un pachet privat cu runtime media a fost construit local pe Windows la 17 decembrie 2026. Proveniența lui păstrează aprobarea de redistribuire dezactivată.
 
 Workflowul GitHub validează buildul, dar nu încarcă executabile noi. Pentru o versiune actuală, construiește pachetul local din sursă, conform secțiunii de mai jos. Artefactele vechi din Actions pot expira și pot conține o versiune anterioară.
 
 ## Configurare pentru utilizare locală, offline
 
 1. Dacă folosești un artefact istoric `MediaToolkit-Windows-dev`, extrage întregul folder, nu doar `MediaToolkit.exe`. Biblioteca Python/Tk și celelalte fișiere ale aplicației sunt în pachetul onedir. Pentru buildul actual folosește pașii de compilare locală.
-2. FFmpeg și ffprobe compatibile trebuie să existe deja pe PC. Folosește o distribuție de încredere, cu proveniența și licențele ei; preferă aceeași versiune/build pentru toate executabilele. Le poți plasa ca `tools/ffmpeg.exe` și `tools/ffprobe.exe`, împreună cu DLL-urile corespunzătoare dacă build-ul le necesită, sau le poți instala în PATH. `ffplay.exe` este opțional pentru redare cu sunet. Aplicația nu descarcă automat binare și nu necesită servicii online pentru operațiile media.
+2. Fără parametrul `-FFmpegBin`, FFmpeg și ffprobe compatibile trebuie să existe deja pe PC. Pentru un pachet privat local, poți indica un folder cu `ffmpeg.exe`, `ffprobe.exe` și opțional `ffplay.exe`. Constructorul copiază runtime-ul, verifică hash-urile și înregistrează configurația. Aplicația nu descarcă automat binare și nu necesită servicii online pentru operațiile media.
 3. Pornește `MediaToolkit.exe`, alege **Economic** și apoi **Diagnostic PC / FFmpeg**. Raportul JSON rămâne local în directorul de stare MediaToolkit; verifică mesajul din bara de progres. Testează întâi pe o copie a sursei, nu pe arhiva unică.
 
 ### Diagnostic fără GUI
@@ -36,9 +36,11 @@ powershell -NoProfile -File tools/build-windows-dev.ps1
 
 Scriptul rulează testele sursei, compilează onedir, verifică executabilul real prin diagnostic sintetic și generează manifestul. CI poate evita repetarea suitei deja trecute folosind `-SkipSourceTests`. Nu publică și nu instalează nimic pe PC în mod automat.
 
+Constructorul include în `licenses/` notificările Python, Tcl/Tk și PyInstaller găsite în instalarea locală și verifică hash-ul copierii. Când este furnizat `-FFmpegBin`, raportul `tools/runtime-provenance.json` consemnează binarele, hash-urile, configurația și textul de licență raportat de build. Aceste fișiere de notificare și proveniență nu înlocuiesc identificarea exactă a sursei corespunzătoare sau auditul licențelor tuturor bibliotecilor. Pachetul privat din 17 decembrie 2026 rămâne neaprobat pentru redistribuire. Workflow-ul GitHub verifică buildul fără să încarce executabile.
+
 ## Dependențe și distribuție
 
-Pachetul de dezvoltare **nu include FFmpeg/ffprobe/ffplay**; acestea se configurează separat. Pentru un pachet final complet, verifică versiunea și configurația build-ului ales, licențele sale și ale bibliotecilor, obligațiile privind codul sursă corespunzător și notificările/licențele de distribuție. Nu presupune că orice build gratuit este redistribuibil în aceleași condiții. Verifică și licențele Python/Tk/PyInstaller și codec/patente pentru distribuția vizată.
+Pachetul de dezvoltare fără `-FFmpegBin` **nu include FFmpeg/ffprobe/ffplay**. Pentru un pachet final complet, verifică versiunea și configurația build-ului ales, licențele sale și ale bibliotecilor, obligațiile privind codul sursă corespunzător și notificările/licențele de distribuție. Nu presupune că orice build gratuit este redistribuibil în aceleași condiții. Verifică și licențele Python/Tk/PyInstaller și codec/patente pentru distribuția vizată.
 
 Documentație primară:
 - FFmpeg: https://ffmpeg.org/legal.html și https://ffmpeg.org/doxygen/trunk/md_LICENSE.html
