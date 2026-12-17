@@ -32,6 +32,22 @@ try {
     if ($bundled) {
         & $Python tools/stage_ffmpeg.py $FFmpegBin $localTools
         if ($LASTEXITCODE -ne 0) { throw 'Private runtime staging failed.' }
+        foreach ($notice in @(@{ source = 'LICENSE'; target = 'FFmpeg-LICENSE.txt' },
+                              @{ source = 'README.txt'; target = 'FFmpeg-BUILD-README.txt' })) {
+            $sourceNotice = Join-Path (Split-Path -Parent $FFmpegBin) $notice.source
+            if (Test-Path -LiteralPath $sourceNotice -PathType Leaf) {
+                $item = Get-Item -LiteralPath $sourceNotice
+                if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                    throw ('Redirected FFmpeg notice refused: ' + $sourceNotice)
+                }
+                $targetNotice = Join-Path $localTools $notice.target
+                $sourceHash = (Get-FileHash -LiteralPath $sourceNotice -Algorithm SHA256).Hash
+                Copy-Item -LiteralPath $sourceNotice -Destination $targetNotice
+                if ((Get-FileHash -LiteralPath $targetNotice -Algorithm SHA256).Hash -ne $sourceHash) {
+                    throw ('FFmpeg notice copy verification failed: ' + $notice.source)
+                }
+            }
+        }
         'Private development runtime; do not redistribute without matching source, notices and license review.' |
             Set-Content -LiteralPath (Join-Path $localTools 'README.txt') -Encoding UTF8
         & $Python tools/runtime_provenance.py $localTools
@@ -88,6 +104,21 @@ try {
         Write-Host 'Frozen media acceptance smoke PASS (thumbnail may require manual verification).'
     } finally {
         if (Test-Path -LiteralPath $acceptance -PathType Leaf) { Remove-Item -LiteralPath $acceptance }
+    }
+    $comparison = Join-Path ([System.IO.Path]::GetTempPath()) ('media-toolkit-profiles-' + [Guid]::NewGuid().ToString('N') + '.json')
+    try {
+        $p = Start-Process -FilePath $exe -ArgumentList @('--compare-profiles', ('"' + $comparison + '"'), '1') -PassThru -Wait
+        if (-not (Test-Path -LiteralPath $comparison -PathType Leaf)) { throw 'Frozen profile comparison report missing.' }
+        $r = Get-Content -LiteralPath $comparison -Raw | ConvertFrom-Json
+        if ($p.ExitCode -ne 0 -or -not $r.ready -or -not $r.frozen -or $r.results.Count -ne 3) { throw 'Frozen profile comparison smoke failed.' }
+        foreach ($profile in @('Economic','Echilibrat','Maxim')) {
+            if (-not ($r.results | Where-Object { $_.profile -eq $profile -and $_.ready })) {
+                throw ('Frozen profile comparison missing a passing result: ' + $profile)
+            }
+        }
+        Write-Host 'Frozen three-profile Full HD smoke PASS.'
+    } finally {
+        if (Test-Path -LiteralPath $comparison -PathType Leaf) { Remove-Item -LiteralPath $comparison }
     }
     $env:PATH = $savedPath
     $files = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Sort-Object FullName | ForEach-Object {

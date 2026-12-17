@@ -2,9 +2,11 @@
 
 **Windows înainte de Android.** Pachetul curent este pentru testare, nu versiunea finală. Validarea GitHub Actions pe Windows nu înlocuiește verificarea i7-870 / 24 GB / GT 420 și a versiunii Windows efectiv instalate.
 
+Workflowul GitHub validează buildul, dar nu încarcă executabile noi. Pentru o versiune actuală, construiește pachetul local din sursă, conform secțiunii de mai jos. Artefactele vechi din Actions pot expira și pot conține o versiune anterioară.
+
 ## Configurare pentru utilizare locală, offline
 
-1. Extrage întregul folder al artefactului `MediaToolkit-Windows-dev`; nu extrage numai `MediaToolkit.exe`. Biblioteca Python/Tk și celelalte fișiere ale aplicației sunt în pachetul onedir.
+1. Dacă folosești un artefact istoric `MediaToolkit-Windows-dev`, extrage întregul folder, nu doar `MediaToolkit.exe`. Biblioteca Python/Tk și celelalte fișiere ale aplicației sunt în pachetul onedir. Pentru buildul actual folosește pașii de compilare locală.
 2. FFmpeg și ffprobe compatibile trebuie să existe deja pe PC. Folosește o distribuție de încredere, cu proveniența și licențele ei; preferă aceeași versiune/build pentru toate executabilele. Le poți plasa ca `tools/ffmpeg.exe` și `tools/ffprobe.exe`, împreună cu DLL-urile corespunzătoare dacă build-ul le necesită, sau le poți instala în PATH. `ffplay.exe` este opțional pentru redare cu sunet. Aplicația nu descarcă automat binare și nu necesită servicii online pentru operațiile media.
 3. Pornește `MediaToolkit.exe`, alege **Economic** și apoi **Diagnostic PC / FFmpeg**. Raportul JSON rămâne local în directorul de stare MediaToolkit; verifică mesajul din bara de progres. Testează întâi pe o copie a sursei, nu pe arhiva unică.
 
@@ -78,7 +80,7 @@ Constructorul folosește acum `python -m media_toolkit --verify-package-strict <
 
 ### Proveniența runtime-ului privat
 
-Constructorul inspectează cele trei executabile efectiv copiate, salvează în `tools/runtime-provenance.json` hash-urile și dimensiunile binarelor și DLL-urilor, versiunile bibliotecilor, opțiunile de compilare și textul raportat de comanda `-L`. Refuză configurațiile `--enable-nonfree`, diferențele de versiune/configurație/biblioteci între executabile și modificările detectate în timpul inspecției. Raportul intră în manifestul strict. Nu este dovadă de licențiere completă sau autenticitate; distribuția rămâne neaprobată până la verificarea sursei corespunzătoare exacte, a licențelor tuturor dependențelor și a condițiilor aplicabile. Nu include automat surse și nu descarcă nimic. CI utilizează în prezent build-ul Gyan Essentials 9.1 raportat în jurnalul 49749129780, cu `--enable-gpl --enable-version3 --enable-static`; nu îl publică. Referințe: https://ffmpeg.org/legal.html și https://www.gyan.dev/ffmpeg/builds/ (consultate 2026-12-16).
+Constructorul inspectează cele trei executabile efectiv copiate, salvează în `tools/runtime-provenance.json` hash-urile și dimensiunile binarelor și DLL-urilor, versiunile bibliotecilor, opțiunile de compilare și textul raportat de comanda `-L`. Refuză configurațiile `--enable-nonfree`, diferențele de versiune/configurație/biblioteci între executabile și modificările detectate în timpul inspecției. Raportul intră în manifestul strict. Dacă folderul părinte al lui `bin` conține `LICENSE` sau `README.txt`, constructorul le copiază ca `FFmpeg-LICENSE.txt` și `FFmpeg-BUILD-README.txt`, verificând hash-ul copiei. Aceste fișiere păstrează notificări disponibile și nu demonstrează completitudinea sursei corespunzătoare. Distribuția rămâne neaprobată până la verificarea sursei exacte, a licențelor tuturor dependențelor și a condițiilor aplicabile. Constructorul nu include automat surse și nu descarcă nimic. CI utilizează în prezent build-ul Gyan Essentials 9.1 raportat în jurnalul 49749129780, cu `--enable-gpl --enable-version3 --enable-static`; nu îl publică. Referințe: https://ffmpeg.org/legal.html și https://www.gyan.dev/ffmpeg/builds/ (consultate 2026-12-16).
 
 ### Verificare fallback CPU pentru sisteme mai vechi
 
@@ -95,7 +97,9 @@ Proprietarul precizează: «Fa aplicatia doar pentru pc-ul meu» și «Nu o voi 
 
 Din meniu, selectează profilul dorit și `Test sarcină Full HD`. Generează temporar un clip sintetic de 20 secunde, 1920×1080/30 FPS, H.264 CRF20 preset medium și AAC, apoi verifică decodarea celor 600 de cadre. Raportează timpul, viteza relativă la durata clipului, numărul de fire solicitate, încărcarea CPU totală eșantionată și minimul RAM disponibil în timpul codării. Poți utiliza în paralel browserul/Netflix pentru observația manuală a fluidității. Testul nu deschide și nu inspectează browserul, nu citește colecții personale, nu măsoară redarea Netflix și nu demonstrează performanța tuturor modulelor. Datele rămân local în `target-load.json` (nume unic), clipul temporar este eliminat. Testul poate fi anulat din aplicație. Alternativ, `MediaToolkit.exe --target-load <raport-json-nou> Echilibrat`. Raportul indică explicit dacă a trecut fixture-ul; acceptarea pe PC-ul țintă necesită observații reale.
 
-## Asamblare privată din artefactul Windows, fără Python instalat
+## Asamblare privată din artefacte Windows istorice, fără Python instalat
+
+Procedura se aplică numai unui artefact anterior care încă este disponibil. Workflowul curent nu mai încarcă executabile noi. Pentru codul curent, construiește din sursă cu Python 3.12.
 
 Începând cu milestone 57, extrage separat artefactele de încredere `MediaToolkit-Windows-dev` și `FFmpeg-private-runtime-provenance` din aceeași rulare Windows reușită. Păstrează arhiva de dezvoltare nemodificată. Pregătește local folderul bin al distribuției FFmpeg verificate care corespunde raportului, cu licențele și sursa corespunzătoare păstrate separat. Nu folosi un raport primit de la un terț. Compararea cu un manifest nesemnat nu autentifică editorul. Verifică proveniența înainte de executare.
 
@@ -106,3 +110,16 @@ Din folderul extrasei cu MediaToolkit.exe, în PowerShell, adaptează căile loc
 ```
 
 Scriptul nu descarcă nimic. EXE verifică inventarul inițial și copiază într-un director temporar doar componentele din raport. Publică directorul după verificarea SHA-256 și a inventarului strict. Urmează diagnosticul local Windows, CPU, RAM și GPU, doctor, testele sintetice ale modulelor și proba Full HD pe profilul Echilibrat. Rapoartele sunt locale în directorul alăturat `MediaToolkit-checks-<id>`. Un eșec după asamblare păstrează pachetul pentru diagnostic. Nu îl considera validat până la trecerea testelor. Pentru repetare folosește un alt nume. Datele AdapterRAM raportate de driver pot fi aproximative. Verifică separat fluiditatea Netflix, miniaturile Explorer și sunetul FFplay pe PC. Untrunc și AI nu sunt incluse.
+
+## Compararea profilurilor pe PC-ul țintă
+
+Rulează toate cele trei profiluri pe același workload Full HD sintetic, unul după altul. Durata implicită este de 20 de secunde pentru fiecare profil. Raportul include timpul de codare și verificare, firele solicitate, încărcarea CPU agregată și memoria fizică disponibilă. Nu citește media personală, nu inspectează browserul și nu măsoară redarea Netflix.
+
+```powershell
+$report = Join-Path $PWD ('profile-comparison-' + [Guid]::NewGuid().ToString('N') + '.json')
+$p = Start-Process -FilePath (Join-Path $PWD 'MediaToolkit.exe') -ArgumentList @('--compare-profiles', ('"' + $report + '"')) -Wait -PassThru
+Get-Content -LiteralPath $report -Raw
+$p.ExitCode
+```
+
+Opțional, ultimul argument reduce durata la 1–60 de secunde pentru fiecare profil, de exemplu `--compare-profiles raport.json 1`. Cod 0 înseamnă că toate trei au trecut fixture-ul. Cod 2 indică cel puțin o măsurare eșuată. Folosește o cale nouă pentru fiecare raport.

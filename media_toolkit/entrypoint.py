@@ -28,6 +28,29 @@ def main(args=None):
     if len(args)==3 and args[0]=='--thumbnail-probe':
         from .thumbnail import child_probe
         child_probe(args[1],args[2]);return 0
+    if len(args) in (2,3) and args[0]=='--compare-profiles':
+        from threading import Event
+        from .jobs import Context,PROFILES
+        from .profile_comparison import run_profile_comparison
+        try:
+            try:
+                duration=int(args[2]) if len(args)==3 else None
+            except ValueError:
+                raise ValueError('Durata trebuie exprimată în secunde întregi, între 1 și 60.') from None
+            def progress(done,total,message):
+                if sys.stdout is not None:
+                    print(f'[{done}/{total}] {message}',flush=True)
+            ctx=Context(Event(),progress,PROFILES['Echilibrat'])
+            if duration is None:
+                report=run_profile_comparison(args[1],ctx)
+            else:
+                report=run_profile_comparison(args[1],ctx,duration=duration)
+            if sys.stdout is not None:
+                print(f"Comparație {report['status']}; raport: {args[1]}",flush=True)
+            return 0 if report['ready'] else 2
+        except Exception as e:
+            if sys.stderr is not None:print(str(e),file=sys.stderr)
+            return 2
     if len(args) in (2,3) and args[0] in ('--doctor','--acceptance','--target-load'):
         from threading import Event
         from .jobs import Context,PROFILES,runtime_profile

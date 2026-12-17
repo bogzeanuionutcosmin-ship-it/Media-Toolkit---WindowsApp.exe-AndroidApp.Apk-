@@ -37,5 +37,15 @@ try {
         }
         Write-Host "PASS $test"
     }
+    $comparison = Join-Path $reports 'compare-profiles.json'
+    Invoke-MediaToolkitCheck $exe @('--compare-profiles', $comparison)
+    $profiles = Get-Content -Raw -LiteralPath $comparison | ConvertFrom-Json
+    if (-not $profiles.ready -or $profiles.results.Count -ne 3) { throw 'Failed: compare-profiles' }
+    foreach ($profile in @('Economic','Echilibrat','Maxim')) {
+        if (-not ($profiles.results | Where-Object { $_.profile -eq $profile -and $_.ready })) {
+            throw "Failed: compare-profiles $profile"
+        }
+    }
+    Write-Host 'PASS compare-profiles'
 } finally { $env:PATH = $oldPath }
 Write-Host "Private build: $bundle"

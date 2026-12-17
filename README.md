@@ -21,3 +21,7 @@ Ramură de lucru: `main`. Proiect independent de alte aplicații.
 [Checkpoint Windows](docs/WINDOWS_IMPLEMENTATION.md). Pornire din sursă cu Python 3.12: `python -m media_toolkit`. FFmpeg și ffprobe se instalează local sau se plasează în `tools/`. Teste: `python -m unittest discover -s tests -v`.
 
 Pentru pachetul de dezvoltare, diagnosticul PC și configurarea offline a instrumentelor: [ghid Windows portabil](docs/WINDOWS_PORTABLE.md).
+
+## Compararea profilurilor Windows
+
+Pe PC-ul țintă, rulează `py -3.12 -m media_toolkit --compare-profiles <raport-json-nou>`. Comanda execută același workload Full HD generat local, secvențial în Economic, Echilibrat și Maxim, și raportează timpul și resursele sistemului. Durata implicită este de 20 de secunde pentru fiecare profil. Ultimul argument poate seta o durată între 1 și 60 de secunde. Comanda nu citește media personală, nu inspectează browserul și nu măsoară redarea Netflix. Folosește o cale nouă pentru fiecare raport.
