@@ -108,7 +108,7 @@ try {
         & $Python tools/stage_untrunc.py $UntruncBin $localTools $UntruncSource $UntruncLicense
         if ($LASTEXITCODE -ne 0) { throw 'Pinned Untrunc staging failed.' }
         $untruncExe = Join-Path $localTools 'untrunc.exe'
-        $untruncHelp = (& $untruncExe -h 2>&1 | Out-String)
+        $untruncHelp = (& $Python -c "import subprocess,sys; p=subprocess.run([sys.argv[1], '-h'],capture_output=True,text=True); print(p.stdout+p.stderr); print('exit code:',p.returncode)" $untruncExe | Out-String)
         if ($untruncHelp -notmatch '(?i)(usage|reference|broken|help)') {
             throw 'Bundled Untrunc did not load or return its CLI help.'
         }
