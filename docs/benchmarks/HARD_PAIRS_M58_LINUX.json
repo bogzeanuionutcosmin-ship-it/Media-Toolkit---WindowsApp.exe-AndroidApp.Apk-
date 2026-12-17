@@ -1,0 +1,422 @@
+{
+  "scope": "18 synthetic clips, eight altered pairs and two distinct clips sharing a two-second intro",
+  "filters": {
+    "mirror": "hflip",
+    "rotate": "transpose=clock",
+    "compression": "scale=192:144",
+    "corner": "drawbox=x=0:y=0:w=18:h=14:color=white:t=fill",
+    "brightness": "eq=brightness=0.08",
+    "center": "crop=74:56:10:8",
+    "offset": "crop=74:56:4:8",
+    "trim": "trim=start=1,setpts=PTS-STARTPTS"
+  },
+  "levels": {
+    "Rapid": {
+      "stats": {
+        "expected_pairs": 8,
+        "proposed_pairs": 6,
+        "true_positive_pairs": 6,
+        "false_positive_pairs": 0,
+        "false_negative_pairs": 2,
+        "precision": 1.0,
+        "recall": 0.75,
+        "cross_family_groups": 0,
+        "missed_families": [
+          {
+            "family": "brightness",
+            "expected_pairs": 1,
+            "matched_pairs": 0
+          },
+          {
+            "family": "offset",
+            "expected_pairs": 1,
+            "matched_pairs": 0
+          }
+        ],
+        "ungrouped_duplicate_members_by_state": {
+          "held:held": 2,
+          "unique:planned": 2
+        },
+        "categories": {
+          "held:held": 4,
+          "probable:planned": 12,
+          "unique:planned": 2
+        },
+        "seconds": 3.57,
+        "files_per_second": 5.042,
+        "visual_decode_calls": 33,
+        "probe_calls": 18,
+        "plan_bytes": 45056,
+        "batch_decode_calls": 15,
+        "independent_decode_calls": 18,
+        "sampling_batch": 15,
+        "sampling_fallback": 0,
+        "sampling_independent": 3,
+        "cache_hits": 0,
+        "cache_misses": 18,
+        "strong_edges": 6,
+        "review_edges": 2,
+        "scan_errors": 0,
+        "saturation_review_edges": 0,
+        "saturation_review_same_family": 0,
+        "saturation_review_cross_family": 0,
+        "held_reasons": {
+          "Candidat ambiguu; nicio mutare automat\u0103": 4
+        },
+        "missed_family_members": [
+          {
+            "name": "brightness-a.mp4",
+            "family": "brightness",
+            "category": "held",
+            "status": "held",
+            "reason": "Candidat ambiguu; nicio mutare automat\u0103"
+          },
+          {
+            "name": "brightness-b.mp4",
+            "family": "brightness",
+            "category": "held",
+            "status": "held",
+            "reason": "Candidat ambiguu; nicio mutare automat\u0103"
+          },
+          {
+            "name": "offset-a.mp4",
+            "family": "offset",
+            "category": "unique",
+            "status": "planned",
+            "reason": ""
+          },
+          {
+            "name": "offset-b.mp4",
+            "family": "offset",
+            "category": "unique",
+            "status": "planned",
+            "reason": ""
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "left": "brightness-b.mp4",
+          "right": "brightness-a.mp4",
+          "strong": false,
+          "method": "review:color-shift"
+        },
+        {
+          "left": "compression-b.mp4",
+          "right": "compression-a.mp4",
+          "strong": true,
+          "method": "plain"
+        },
+        {
+          "left": "corner-b.mp4",
+          "right": "corner-a.mp4",
+          "strong": true,
+          "method": "plain"
+        },
+        {
+          "left": "rotate-b.mp4",
+          "right": "rotate-a.mp4",
+          "strong": true,
+          "method": "left:rotate-90"
+        },
+        {
+          "left": "intro-1.mp4",
+          "right": "intro-2.mp4",
+          "strong": false,
+          "method": "plain"
+        },
+        {
+          "left": "center-a.mp4",
+          "right": "center-b.mp4",
+          "strong": true,
+          "method": "right:crop-3"
+        },
+        {
+          "left": "mirror-b.mp4",
+          "right": "mirror-a.mp4",
+          "strong": true,
+          "method": "left:flip-h"
+        },
+        {
+          "left": "trim-a.mp4",
+          "right": "trim-b.mp4",
+          "strong": true,
+          "method": "plain"
+        }
+      ]
+    },
+    "Medie": {
+      "stats": {
+        "expected_pairs": 8,
+        "proposed_pairs": 6,
+        "true_positive_pairs": 6,
+        "false_positive_pairs": 0,
+        "false_negative_pairs": 2,
+        "precision": 1.0,
+        "recall": 0.75,
+        "cross_family_groups": 0,
+        "missed_families": [
+          {
+            "family": "brightness",
+            "expected_pairs": 1,
+            "matched_pairs": 0
+          },
+          {
+            "family": "offset",
+            "expected_pairs": 1,
+            "matched_pairs": 0
+          }
+        ],
+        "ungrouped_duplicate_members_by_state": {
+          "held:held": 2,
+          "unique:planned": 2
+        },
+        "categories": {
+          "held:held": 4,
+          "probable:planned": 12,
+          "unique:planned": 2
+        },
+        "seconds": 14.271,
+        "files_per_second": 1.261,
+        "visual_decode_calls": 182,
+        "probe_calls": 18,
+        "plan_bytes": 45056,
+        "batch_decode_calls": 0,
+        "independent_decode_calls": 182,
+        "sampling_batch": 0,
+        "sampling_fallback": 0,
+        "sampling_independent": 18,
+        "cache_hits": 0,
+        "cache_misses": 18,
+        "strong_edges": 6,
+        "review_edges": 2,
+        "scan_errors": 0,
+        "saturation_review_edges": 0,
+        "saturation_review_same_family": 0,
+        "saturation_review_cross_family": 0,
+        "held_reasons": {
+          "Candidat ambiguu; nicio mutare automat\u0103": 4
+        },
+        "missed_family_members": [
+          {
+            "name": "brightness-a.mp4",
+            "family": "brightness",
+            "category": "held",
+            "status": "held",
+            "reason": "Candidat ambiguu; nicio mutare automat\u0103"
+          },
+          {
+            "name": "brightness-b.mp4",
+            "family": "brightness",
+            "category": "held",
+            "status": "held",
+            "reason": "Candidat ambiguu; nicio mutare automat\u0103"
+          },
+          {
+            "name": "offset-a.mp4",
+            "family": "offset",
+            "category": "unique",
+            "status": "planned",
+            "reason": ""
+          },
+          {
+            "name": "offset-b.mp4",
+            "family": "offset",
+            "category": "unique",
+            "status": "planned",
+            "reason": ""
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "left": "brightness-b.mp4",
+          "right": "brightness-a.mp4",
+          "strong": false,
+          "method": "review:color-shift"
+        },
+        {
+          "left": "compression-b.mp4",
+          "right": "compression-a.mp4",
+          "strong": true,
+          "method": "plain"
+        },
+        {
+          "left": "corner-b.mp4",
+          "right": "corner-a.mp4",
+          "strong": true,
+          "method": "plain"
+        },
+        {
+          "left": "rotate-b.mp4",
+          "right": "rotate-a.mp4",
+          "strong": true,
+          "method": "left:rotate-90"
+        },
+        {
+          "left": "intro-1.mp4",
+          "right": "intro-2.mp4",
+          "strong": false,
+          "method": "plain"
+        },
+        {
+          "left": "center-a.mp4",
+          "right": "center-b.mp4",
+          "strong": true,
+          "method": "right:crop-3"
+        },
+        {
+          "left": "mirror-b.mp4",
+          "right": "mirror-a.mp4",
+          "strong": true,
+          "method": "left:flip-h"
+        },
+        {
+          "left": "trim-a.mp4",
+          "right": "trim-b.mp4",
+          "strong": true,
+          "method": "plain"
+        }
+      ]
+    },
+    "Strict": {
+      "stats": {
+        "expected_pairs": 8,
+        "proposed_pairs": 6,
+        "true_positive_pairs": 6,
+        "false_positive_pairs": 0,
+        "false_negative_pairs": 2,
+        "precision": 1.0,
+        "recall": 0.75,
+        "cross_family_groups": 0,
+        "missed_families": [
+          {
+            "family": "brightness",
+            "expected_pairs": 1,
+            "matched_pairs": 0
+          },
+          {
+            "family": "offset",
+            "expected_pairs": 1,
+            "matched_pairs": 0
+          }
+        ],
+        "ungrouped_duplicate_members_by_state": {
+          "held:held": 4
+        },
+        "categories": {
+          "held:held": 6,
+          "probable:planned": 12
+        },
+        "seconds": 24.75,
+        "files_per_second": 0.727,
+        "visual_decode_calls": 326,
+        "probe_calls": 18,
+        "plan_bytes": 45056,
+        "batch_decode_calls": 0,
+        "independent_decode_calls": 326,
+        "sampling_batch": 0,
+        "sampling_fallback": 0,
+        "sampling_independent": 18,
+        "cache_hits": 0,
+        "cache_misses": 18,
+        "strong_edges": 6,
+        "review_edges": 3,
+        "scan_errors": 0,
+        "saturation_review_edges": 0,
+        "saturation_review_same_family": 0,
+        "saturation_review_cross_family": 0,
+        "held_reasons": {
+          "Candidat ambiguu; nicio mutare automat\u0103": 6
+        },
+        "missed_family_members": [
+          {
+            "name": "brightness-a.mp4",
+            "family": "brightness",
+            "category": "held",
+            "status": "held",
+            "reason": "Candidat ambiguu; nicio mutare automat\u0103"
+          },
+          {
+            "name": "brightness-b.mp4",
+            "family": "brightness",
+            "category": "held",
+            "status": "held",
+            "reason": "Candidat ambiguu; nicio mutare automat\u0103"
+          },
+          {
+            "name": "offset-a.mp4",
+            "family": "offset",
+            "category": "held",
+            "status": "held",
+            "reason": "Candidat ambiguu; nicio mutare automat\u0103"
+          },
+          {
+            "name": "offset-b.mp4",
+            "family": "offset",
+            "category": "held",
+            "status": "held",
+            "reason": "Candidat ambiguu; nicio mutare automat\u0103"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "left": "brightness-b.mp4",
+          "right": "brightness-a.mp4",
+          "strong": false,
+          "method": "review:color-shift"
+        },
+        {
+          "left": "compression-b.mp4",
+          "right": "compression-a.mp4",
+          "strong": true,
+          "method": "plain"
+        },
+        {
+          "left": "corner-b.mp4",
+          "right": "corner-a.mp4",
+          "strong": true,
+          "method": "plain"
+        },
+        {
+          "left": "rotate-b.mp4",
+          "right": "rotate-a.mp4",
+          "strong": true,
+          "method": "left:rotate-90"
+        },
+        {
+          "left": "intro-1.mp4",
+          "right": "intro-2.mp4",
+          "strong": false,
+          "method": "plain"
+        },
+        {
+          "left": "center-a.mp4",
+          "right": "center-b.mp4",
+          "strong": true,
+          "method": "right:crop-3"
+        },
+        {
+          "left": "offset-a.mp4",
+          "right": "offset-b.mp4",
+          "strong": false,
+          "method": "review:right:crop-offset-left"
+        },
+        {
+          "left": "mirror-b.mp4",
+          "right": "mirror-a.mp4",
+          "strong": true,
+          "method": "left:flip-h"
+        },
+        {
+          "left": "trim-a.mp4",
+          "right": "trim-b.mp4",
+          "strong": true,
+          "method": "plain"
+        }
+      ]
+    }
+  },
+  "originals_unchanged": true
+}
