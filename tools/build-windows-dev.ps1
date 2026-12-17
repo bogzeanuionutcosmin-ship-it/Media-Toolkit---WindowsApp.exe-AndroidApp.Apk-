@@ -13,6 +13,8 @@ $savedPath = $env:PATH
 try {
     & $Python -c "import sys; assert sys.version_info[:2] == (3,12), 'Python 3.12 required'"
     if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 indisponibil.' }
+    $pyInstallerVersion = (& $Python -c 'from importlib.metadata import version; print(version("pyinstaller"))').Trim()
+    if ($LASTEXITCODE -ne 0 -or $pyInstallerVersion -ne '6.12.0') { throw 'PyInstaller 6.12.0 required.' }
     if (-not $SkipSourceTests) {
         & $Python -m unittest discover -s tests -v
         if ($LASTEXITCODE -ne 0) { throw 'Testele sursei au esuat.' }
@@ -27,6 +29,32 @@ try {
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'EXE lipseste.' }
     Copy-Item -LiteralPath 'docs/WINDOWS_PORTABLE.md' -Destination (Join-Path $bundle 'README-WINDOWS.md')
     Copy-Item -LiteralPath 'tools/prepare-private.ps1' -Destination (Join-Path $bundle 'prepare-private.ps1')
+    $pythonPrefix = (& $Python -c 'import sys; print(sys.prefix)').Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Python prefix unavailable.' }
+    $pyInstallerCopying = (& $Python -c 'from importlib.metadata import distribution; d=distribution("pyinstaller"); print(next(str(d.locate_file(f)) for f in d.files or () if f.name.lower() == "copying.txt"))').Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($pyInstallerCopying)) { throw 'PyInstaller COPYING.txt unavailable.' }
+    $licenseFolder = Join-Path $bundle 'licenses'
+    New-Item -ItemType Directory -Path $licenseFolder -Force | Out-Null
+    $licenseNotices = @(
+        [pscustomobject]@{ Source = (Join-Path $pythonPrefix 'LICENSE.txt'); Target = 'Python-LICENSE.txt' },
+        [pscustomobject]@{ Source = (Join-Path $pythonPrefix 'tcl/tk8.6/license.terms'); Target = 'Tcl-Tk-LICENSE-TERMS.txt' },
+        [pscustomobject]@{ Source = $pyInstallerCopying; Target = 'PyInstaller-COPYING.txt' }
+    )
+    foreach ($notice in $licenseNotices) {
+        if (-not (Test-Path -LiteralPath $notice.Source -PathType Leaf)) {
+            throw ('Required license notice missing: ' + $notice.Source)
+        }
+        $sourceItem = Get-Item -LiteralPath $notice.Source
+        if ($sourceItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw ('Redirected license notice refused: ' + $notice.Source)
+        }
+        $targetNotice = Join-Path $licenseFolder $notice.Target
+        $sourceHash = (Get-FileHash -LiteralPath $notice.Source -Algorithm SHA256).Hash
+        Copy-Item -LiteralPath $notice.Source -Destination $targetNotice
+        if ((Get-FileHash -LiteralPath $targetNotice -Algorithm SHA256).Hash -ne $sourceHash) {
+            throw ('License notice copy verification failed: ' + $notice.Target)
+        }
+    }
     $localTools = Join-Path $bundle 'tools'
     $bundled = -not [string]::IsNullOrWhiteSpace($FFmpegBin)
     if ($bundled) {

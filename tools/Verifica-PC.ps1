@@ -10,6 +10,11 @@ function Invoke-MediaToolkitCheck([string]$Executable, [string[]]$Parameters) {
 }
 $exe = Join-Path $bundle 'MediaToolkit.exe'
 Invoke-MediaToolkitCheck $exe @('--verify-package-strict', $bundle)
+foreach ($notice in @('Python-LICENSE.txt','Tcl-Tk-LICENSE-TERMS.txt','PyInstaller-COPYING.txt')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $bundle ('licenses\' + $notice)) -PathType Leaf)) {
+        throw "Missing packaged license notice: $notice"
+    }
+}
 $reports = $bundle + '-checks-' + [Guid]::NewGuid().ToString('N')
 New-Item -Path $reports -ItemType Directory -ErrorAction Stop | Out-Null
 Write-Host "Local reports: $reports"
