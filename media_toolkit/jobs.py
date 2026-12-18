@@ -75,6 +75,13 @@ class Context:
     def check(self):
         if self.cancel.is_set():
             raise Cancelled('Operațiune anulată; modificările confirmate rămân în jurnal.')
+        worker=getattr(self,'control',None)
+        if worker:
+            while worker.paused.is_set():
+                if self.cancel.wait(.08):raise Cancelled('Anulat în pauză')
+            if worker.requested!=self.profile.name:
+                self.profile=runtime_profile(PROFILES[worker.requested])
+                self._budget=AdaptiveBudget(thread_budget(self.profile.name,os.cpu_count()),self.profile.threads)
         self._refresh_resources()
 
     def progress(self, done: int, total: int | None = None, message: str = '', force=False):
@@ -91,7 +98,12 @@ class Worker:
         self._lock = Lock()
         self._status = Status()
         self._cancel = None
+        self.paused=Event()
+        self.requested=None
+        self.started=0
+        self.phase_start=0
         self._closed = False
+        self._skip_next=False
         self._thread = Thread(target=self._loop, name='media-worker', daemon=True)
         self._thread.start()
 
@@ -113,6 +125,8 @@ class Worker:
             if self._cancel:
                 self._cancel.set()
                 self._status = replace(self._status, state='cancelling')
+            elif not self._q.empty():
+                self._skip_next=True
 
     def close(self):
         # Discard queued work; active operation cooperatively stops at a safe boundary.
@@ -141,16 +155,27 @@ class Worker:
                 if self._closed:
                     return
                 self._cancel = cancel
+                if self._skip_next:
+                    cancel.set()
+                    self._skip_next=False
+                self.started=self.phase_start=start
+                self.requested=profile.name
+                self.paused.clear()
                 self._status = Status(title=title, state='running')
 
             def publish(done, total, message):
                 with self._lock:
+                    if total!=self._status.total or done<self._status.done:
+                        self.phase_start=monotonic()
                     self._status = replace(self._status, done=done, total=total,
                                            message=message, elapsed=monotonic()-start)
             try:
                 effective = runtime_profile(profile)
                 with background_worker():
-                    result = action(Context(cancel, publish, effective, adaptive=True))
+                    ctx=Context(cancel,publish,effective,adaptive=True)
+                    ctx.control=self
+                    ctx.check()
+                    result=action(ctx)
                 state, message = 'completed', result or 'Finalizat.'
             except Cancelled as e:
                 state, message = 'cancelled', str(e)
@@ -158,5 +183,6 @@ class Worker:
                 state, message = 'failed', f'{type(e).__name__}: {e}'
             with self._lock:
                 self._cancel = None
+                self.paused.clear()
                 self._status = replace(self._status, state=state, message=message,
                                        elapsed=monotonic()-start)

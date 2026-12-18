@@ -40,17 +40,20 @@ def rich_samples(path, kind, duration, level, ctx):
     """Use bounded relative and absolute-time samples; no video loaded in RAM."""
     times = sample_times(kind,duration,level)
     output = []
-    for t in times:
+    def read(t):
         ctx.check()
         seek = ['-ss', f'{t:.5f}'] if kind == 'video' else []
         rgb = ffmpeg([*seek, '-i', path, '-map', '0:V:0' if kind=='video' else '0:v:0', '-frames:v', '1', '-vf',
                       'scale=27:27:flags=area,format=rgb24', '-f', 'rawvideo',
                       '-pix_fmt', 'rgb24', '-threads', '1', '-'], ctx, timeout=25)
         if len(rgb) != 27*27*3:
-            continue
-        frame = sample(t,rgb)
-        if frame is not None:
-            output.append(frame)
+            return None
+        return sample(t,rgb)
+    if level=='Rapid' and len(times)>1 and ctx.profile.threads>=4 and getattr(ctx,'control',None):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            return [x for x in pool.map(read,times) if x is not None]
+    output=[x for x in map(read,times) if x is not None]
     return output
 
 
@@ -282,6 +285,8 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
       PRIMARY KEY(variant,band,value,item)) WITHOUT ROWID;
       CREATE TABLE edges(a INTEGER,b INTEGER,strong INTEGER,evidence TEXT,PRIMARY KEY(a,b)) WITHOUT ROWID;
       CREATE INDEX edges_by_b ON edges(b,strong,a);''')
+    seen_hashes=set()
+    copies=0
     for done,(item,path,size,mtime,_,_) in enumerate(index.rows(kind),1):
         ctx.check()
         try:
@@ -290,7 +295,10 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
                 raise ValueError('Fișier schimbat după inventar')
             status='empty' if size==0 else 'ok'
             if size and kind=='video' and structural_damage(path,before):status='damaged'
+            ctx.progress(done-1,total,'SHA-256 · '+Path(path).name)
             h=digest(path,ctx)
+            if size and h in seen_hashes:copies+=1
+            seen_hashes.add(h)
             if identity(path)!=before:
                 raise ValueError('Fișier schimbat la hash')
             db.execute('UPDATE media SET digest=? WHERE id=?',(h,item))
@@ -298,7 +306,7 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
         except (OSError,ValueError) as e:
             db.execute('INSERT INTO details(id,rep,family,status,error) VALUES(?,?,?,?,?)',(item,item,item,'held',str(e)))
         if done%ctx.profile.scan_batch==0:db.commit()
-        ctx.progress(done,total,'Identificare exactă · SHA-256')
+        ctx.progress(done,total,f'SHA-256 · {copies} copii exacte')
     db.commit()
     # Do expensive metadata/image decoding once per identical byte stream.
     db.execute('''CREATE TEMP TABLE representatives AS SELECT digest,size,MIN(id) AS rep
@@ -309,24 +317,34 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
     db.execute('UPDATE details SET family=rep')
     db.commit()
     reps=db.execute("SELECT COUNT(*) FROM details WHERE id=rep AND status='ok'").fetchone()[0]
+    weak=strong=0
     for done,(item,path,size,ident,content_hash) in enumerate(db.execute("""SELECT m.id,m.path,m.size,d.ident,m.digest FROM media m
           JOIN details d ON m.id=d.id WHERE d.id=d.rep AND d.status='ok' ORDER BY m.id"""),1):
         ctx.check()
         if done%32==1 and shutil.disk_usage(index.path.parent).free < 256*1024*1024:
             raise MediaError('Spațiu insuficient pentru indexul analizei; nicio mutare efectuată')
         try:
+            ctx.progress(done-1,reps,f'Analiză · {Path(path).name} · {copies} copii exacte · {strong} perechi probabile · {weak} posibile',force=True)
             expected=json.loads(ident)
             if identity(path)!=expected:raise ValueError('Fișier schimbat')
             cached=cache.get(path,expected,kind,level,ctx,content_hash=content_hash) if cache else None
             if cached is not None:
                 pixels,duration,fps,sig=cached
             else:
-                meta=probe(path,ctx)
+                if kind=='photo' and level=='Rapid' and ctx.profile.threads>=4 and getattr(ctx,'control',None):
+                    from concurrent.futures import ThreadPoolExecutor
+                    with ThreadPoolExecutor(max_workers=1) as pool:
+                        future=pool.submit(rich_samples,path,kind,0.,level,ctx)
+                        meta=probe(path,ctx)
+                        ahead=future.result()
+                else:
+                    ahead=None
+                    meta=probe(path,ctx)
                 pixels=int(finite(meta['width']))*int(finite(meta['height']))
                 duration=finite(meta['duration']) if kind=='video' else 0.
                 fps=finite(meta['fps']) if kind=='video' else 0.
                 if not pixels or (kind=='video' and not duration):raise ValueError('Metadate vizuale insuficiente')
-                sig=sample_media(path,kind,duration,level,meta,ctx,sampling_stats)
+                sig=ahead if ahead is not None else sample_media(path,kind,duration,level,meta,ctx,sampling_stats)
                 if digest(path,ctx)!=content_hash or identity(path)!=expected:
                     raise ValueError('Conținut schimbat la analiză')
                 if cache:cache.put(path,expected,kind,level,pixels,duration,fps,sig,ctx,content_hash=content_hash)
@@ -350,6 +368,8 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
                         # incomplete original search. Keep review evidence only.
                         if not evidence[0]:continue
                         evidence=(0,'review:saturated:'+evidence[1])
+                    strong+=evidence[0]
+                    weak+=1-evidence[0]
                     db.execute('INSERT INTO edges VALUES(?,?,?,?)',(candidate,item,*evidence))
             for t,h,m,sp,rgb in sig:
                 db.execute('INSERT INTO frames VALUES(?,?,?,?,?,?)',(item,t,f'{h:032x}',m,sp,rgb))
@@ -367,7 +387,7 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
             # Unsupported or inaccessible does not mean corrupt. Preserve originals.
             db.execute("UPDATE details SET status='held',error=? WHERE rep=?",(str(e),item))
         db.commit()
-        ctx.progress(done,reps,'Analiză vizuală și metadate'+(f' · cache: {cache.hits}' if cache else ''))
+        ctx.progress(done,reps,f'Analiză · {copies} copii exacte · {strong} perechi probabile · {weak} posibile'+(f' · cache: {cache.hits}' if cache else ''))
     build_families(db,ctx)
 
 
@@ -389,6 +409,18 @@ def plan_moves(index, plan, root, kind, ctx):
     for row in db.execute('SELECT path,error FROM errors'):plan.execute('INSERT INTO scan_errors VALUES(?,?)',row)
     for row in db.execute('SELECT l.path,r.path,e.strong,e.evidence FROM edges e JOIN media l ON l.id=e.a JOIN media r ON r.id=e.b'):
         ctx.check();plan.execute('INSERT INTO candidates VALUES(?,?,?,?)',row)
+    possible=set()
+    if getattr(ctx,'collect_possible',False):
+        # Keep confirmed groups intact. Only isolated, mutually ambiguous pairs.
+        db.executescript('''CREATE TEMP TABLE eligible AS SELECT family AS id FROM details
+          GROUP BY family HAVING COUNT(*)=1 AND MAX(saturated)=0 AND MIN(status)='ok';
+          CREATE UNIQUE INDEX eligible_id ON eligible(id);''')
+        for a,b in db.execute('''SELECT a,b FROM edges WHERE strong=0 AND a IN eligible AND b IN eligible
+                AND NOT EXISTS(SELECT 1 FROM edges x WHERE (x.a IN (edges.a,edges.b) OR x.b IN (edges.a,edges.b))
+                  AND (x.a!=edges.a OR x.b!=edges.b))'''):
+            ctx.check()
+            db.execute('UPDATE details SET family=? WHERE id=?',(a,b))
+            possible.add(a)
     for (family,count,reps) in db.execute('SELECT family,COUNT(*),COUNT(DISTINCT rep) FROM details GROUP BY family ORDER BY family'):
         ctx.check()
         number+=1
@@ -414,6 +446,9 @@ def plan_moves(index, plan, root, kind, ctx):
                 if count>1:
                     category='exact' if reps==1 else 'probable'
                     folder='Duplicate exacte' if reps==1 else 'Duplicate probabile'
+                    if family in possible:
+                        category='possible'
+                        folder='Duplicate posibile'
                     if item==a==b:suffix='ab'
                     elif item==a:suffix='a'
                     elif item==b:suffix='b'
@@ -429,7 +464,7 @@ def plan_moves(index, plan, root, kind, ctx):
                             error='Index candidați saturat; nicio mutare automată'
                         else:
                             error='Candidat ambiguu; nicio mutare automată'
-                    elif re.fullmatch(rf'{prefix}\d+',src.stem,re.IGNORECASE):
+                    elif getattr(ctx,'collect_possible',False) or re.fullmatch(rf'{prefix}\d+',src.stem,re.IGNORECASE):
                         category='unique';status='unchanged'
                     else:
                         category='unique';dst=src.with_name(f'{prefix}{number}{ext}')
@@ -563,7 +598,7 @@ def report_plan(plan,name,apply=True):
     errors=plan.execute('SELECT COUNT(*) FROM scan_errors').fetchone()[0]
     cache_stats=dict(plan.execute("SELECT key,value FROM run WHERE key IN ('cache_hits','cache_misses')"))
     cache_note=f" Cache vizual: {cache_stats.get('cache_hits','0')} reutilizate, {cache_stats.get('cache_misses','0')} noi." if cache_stats else ''
-    return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; probabile: {counts.get('probable',0)}; "
+    return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; posibile: {counts.get('possible',0)}; probabile: {counts.get('probable',0)}; "
             f"{'redenumite' if apply else 'redenumiri propuse'}: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; deteriorate: {counts.get('damaged',0)}; "
             f"nemodificate/neconfirmate: {held}; erori scanare: {errors}. Plan și rezultate: {name}." + cache_note + report_note)
 
@@ -593,7 +628,7 @@ def resume_duplicate_plan(path,state,ctx):
             if (not source.is_absolute() or not destination.is_absolute() or
                 source==destination or not Path(os.path.abspath(source)).is_relative_to(root) or
                 not Path(os.path.abspath(destination)).is_relative_to(root) or
-                category not in ('unique','exact','probable','empty','damaged') or len(json.loads(ident))!=4):
+                category not in ('unique','exact','probable','possible','empty','damaged') or len(json.loads(ident))!=4):
                 raise ValueError('Plan invalid: cale sau identitate în afara sursei')
         apply_plan(plan,state,ctx,resume=True)
         return report_plan(plan,path)

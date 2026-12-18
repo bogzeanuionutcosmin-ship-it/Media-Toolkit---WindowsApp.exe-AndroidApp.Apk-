@@ -7,7 +7,7 @@ import tempfile
 
 VIDEO = frozenset('.mp4 .mkv .avi .mov .webm .m4v .mts .m2ts .ts .wmv .flv .3gp .mpg .mpeg .vob .ogv .asf .rm .rmvb .mxf .f4v .mpe'.split())
 PHOTO = frozenset('.jpg .jpeg .png .webp .gif .bmp .tiff .tif .heic .heif .avif .ico .dng .raw .cr2 .nef .arw .jxl'.split())
-EXCLUDED = frozenset(s.casefold() for s in ('Duplicate exacte','Duplicate probabile','Corupte','Originale','Fixate','.media-toolkit-trash','Media Toolkit Results'))
+EXCLUDED = frozenset(s.casefold() for s in ('Duplicate exacte','Duplicate probabile','Duplicate posibile','Corupte','Originale','Fixate','.media-toolkit-trash','Media Toolkit Results'))
 
 
 def entries(root: Path, recursive=False, on_error=lambda path, error: None, *, check=lambda: None):

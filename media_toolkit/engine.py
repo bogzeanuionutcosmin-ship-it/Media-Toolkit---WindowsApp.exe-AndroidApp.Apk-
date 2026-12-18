@@ -58,6 +58,10 @@ def run_tool(tool, args, ctx, timeout=None, output_limit=2*1024*1024, guard=None
         started = time.monotonic()
         try:
             while p.poll() is None:
+                if getattr(ctx,'control',None) and ctx.control.paused.is_set():
+                    paused_at=time.monotonic()
+                    ctx.check()
+                    started+=time.monotonic()-paused_at
                 ctx.check()
                 if guard: guard()
                 remaining = timeout-(time.monotonic()-started) if timeout else None

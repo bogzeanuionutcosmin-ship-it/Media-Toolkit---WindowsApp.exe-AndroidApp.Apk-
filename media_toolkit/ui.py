@@ -56,6 +56,8 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Media Toolkit'); self.geometry('1100x760'); self.minsize(900,650)
         self.worker=Worker(); self.conversion_jobs={};self.conversion_lock=Lock(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_exact=None; self.cut_session=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
+        self.main_worker=self.worker
+        self.scans={}
         self.profile=tk.StringVar(value='Echilibrat'); self.working=tk.StringVar(value='Pregătit'); self.detail=tk.StringVar()
         self.style=ttk.Style(self)
         if 'clam' in self.style.theme_names(): self.style.theme_use('clam')
@@ -79,6 +81,7 @@ class App(tk.Tk):
         profile_box=ttk.Frame(header,style='Header.TFrame');profile_box.pack(side='right')
         ttk.Label(profile_box,text='PROFIL DE LUCRU',style='Eyebrow.TLabel').pack(anchor='e',pady=(0,4))
         ttk.Combobox(profile_box,textvariable=self.profile,values=('Economic','Echilibrat','Maxim'),state='readonly',width=16).pack(anchor='e')
+        self.profile.trace_add('write',lambda *_:setattr(self.worker,'requested',self.profile.get()))
         self.body=ttk.Frame(self,padding=(24,0,24,12)); self.body.pack(fill='both',expand=True)
         bottom=ttk.Frame(self,padding=(24,12,24,16),style='Bottom.TFrame'); bottom.pack(fill='x',side='bottom')
         status=ttk.Frame(bottom,style='Bottom.TFrame');status.pack(fill='x')
@@ -86,9 +89,18 @@ class App(tk.Tk):
         ttk.Label(status,textvariable=self.working,style='Status.TLabel').pack(side='left')
         ttk.Label(bottom,textvariable=self.detail,style='Detail.TLabel',wraplength=1020).pack(anchor='w',pady=(2,5))
         self.progress=ttk.Progressbar(bottom,mode='determinate',style='Accent.Horizontal.TProgressbar'); self.progress.pack(fill='x',pady=(2,9))
-        ttk.Button(bottom,text='Anulează lucrarea activă',style='Secondary.TButton',command=self.worker.cancel_current).pack(side='left')
-        ttk.Button(bottom,text='Undo ultima operațiune',style='Secondary.TButton',command=self.undo).pack(side='right')
-        ttk.Button(bottom,text='Jurnal și recuperare',style='Secondary.TButton',command=self.history).pack(side='right',padx=6)
+        ttk.Button(bottom,text='Anulează',style='Secondary.TButton',command=lambda:self.worker.cancel_current()).pack(side='left')
+        ttk.Button(bottom,text='Undo',style='Secondary.TButton',command=self.undo).pack(side='right')
+        self.pause_btn=ttk.Button(bottom,text='Pauză',command=self.toggle_pause)
+        self.pause_btn.pack(side='left')
+        self.tabs=ttk.Frame(header)
+        self.tabs.pack(side='left',padx=12)
+        ttk.Button(self.tabs,text='Principal',command=lambda:self.select_worker(self.main_worker)).pack(side='left')
+        self.metrics=ttk.Label(bottom,style='Detail.TLabel')
+        self.metrics.pack(side='left',padx=6)
+        from .meter import Meter
+        self.meter=Meter()
+        self.animating=False
         self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.home(); self.after(150,self.poll)
 
@@ -182,14 +194,16 @@ class App(tk.Tk):
         elif name in ('Duplicate Video','Duplicate Photo'): self.duplicate(name)
         else: self.transform_screen(name)
 
-    def path_field(self,label,var,folder=False,allow_folder=False,parent=None):
+    def path_field(self,label,var,folder=False,allow_folder=False,parent=None,on_pick=None):
         parent=parent or self.body
         ttk.Label(parent,text=label).pack(anchor='w')
         row=ttk.Frame(parent); row.pack(fill='x',pady=4)
         ttk.Entry(row,textvariable=var).pack(side='left',fill='x',expand=True)
         def pick(is_folder):
             value=filedialog.askdirectory(parent=self) if is_folder else filedialog.askopenfilename(parent=self)
-            if value:var.set(value)
+            if value:
+                var.set(value)
+                if on_pick:on_pick()
         ttk.Button(row,text='Folder…' if folder else 'Fișier…',command=lambda:pick(folder)).pack(side='right')
         if allow_folder and not folder:ttk.Button(row,text='Folder…',command=lambda:pick(True)).pack(side='right')
 
@@ -197,7 +211,7 @@ class App(tk.Tk):
         self.clear();token=self.sort_token
         exact_cache=ExactFramePreview(self.state_dir);self.sort_exact=exact_cache
         ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
-        source=tk.StringVar();self.path_field('Folder sursă',source,True)
+        source=tk.StringVar();self.path_field('Folder sursă',source,True,on_pick=lambda:load())
         split=ttk.Frame(self.body);split.pack(fill='both',expand=True)
         left=ttk.Frame(split,padding=4);left.pack(side='left',fill='both',expand=True)
         # Keep the new folder/undo controls reachable on the minimum window.
@@ -293,6 +307,8 @@ class App(tk.Tk):
             if not self.submit('Media Sorter',job):current['busy']=False
         def load():
             if current['busy'] or not source.get().strip():return
+            image.configure(image='',text='Se încarcă inventarul…')
+            caption.set('Se pregătește previzualizarea…')
             current['root']=Path(source.get().strip()).absolute();current['id']=None;current['identity']=None;cache[0]=None
             enqueue(None,reload_folders=True)
         def move(action):
@@ -392,7 +408,9 @@ class App(tk.Tk):
         zoom_box.bind('<<ComboboxSelected>>',lambda e:reposition(0.) if current['kind']=='photo' else zoom.set('1'))
         def add(create):
             root=current['root'];k=key.get().strip();name=folder.get().strip()
-            if not root or current['busy']:return
+            if not root or current['busy']:
+                messagebox.showinfo('Sortare','Încarcă sursa și așteaptă finalizarea inventarului.')
+                return
             if create:
                 if not name or Path(name).name!=name or name in ('.','..'):messagebox.showwarning('Folder','Introdu un nume simplu.');return
                 p=root/name
@@ -521,24 +539,24 @@ class App(tk.Tk):
         source=tk.StringVar(); recursive=tk.BooleanVar(value=False); depth=tk.StringVar(value='Medie')
         self.path_field('Folder sursă',source,True)
         ttk.Checkbutton(self.body,text='Include subfolderele (opțional)',variable=recursive).pack(anchor='w')
-        ttk.Label(self.body,text='Analiză completă: SHA-256, verificare vizuală cu oglindire, rotație și crop central, numerotare și mutare cu Undo. Candidații ambigui rămân pe loc. Funcție în validare; începe cu o copie de test.',wraplength=620).pack(anchor='w',pady=10)
+        ttk.Label(self.body,text='Analiză completă: SHA-256, verificare vizuală cu oglindire, rotație și crop central, numerotare și mutare cu Undo. Perechile ambigue izolate merg în Duplicate posibile. Fișierele unice își păstrează numele. Funcție în validare; începe cu o copie de test.',wraplength=620).pack(anchor='w',pady=10)
         def begin():
             src=source.get().strip(); rec=recursive.get(); kind='video' if name=='Duplicate Video' else 'photo'
             if not src: messagebox.showwarning('Media Toolkit','Alege sursa.');return
             if not messagebox.askyesno('Duplicate exacte','Mutați toate exemplarele grupurilor exacte? Unicele nu sunt modificate.'):return
-            self.submit(name,lambda ctx:exact_duplicates(Path(src),self.state_dir,kind,rec,ctx))
+            self.scan_job(name,src,lambda ctx:exact_duplicates(Path(src),self.state_dir,kind,rec,ctx))
         ttk.Button(self.body,text='Caută duplicate exacte',command=begin).pack(anchor='w')
         ttk.Combobox(self.body,textvariable=depth,state='readonly',values=('Rapid','Medie','Strict')).pack(anchor='w',pady=6)
         def full():
             src=source.get().strip();rec=recursive.get();level=depth.get();kind='video' if name=='Duplicate Video' else 'photo'
             if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
-            if not messagebox.askyesno('Analiză completă','Analizează, redenumește și mută automat toate exemplarele grupurilor confirmate? Originalele sunt păstrate, iar mutările au Undo.'):return
-            self.submit(name+' · analiză completă',lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx))
+            if not messagebox.askyesno('Analiză completă','Mut toate exemplarele exacte, probabile și perechile incerte izolate în foldere separate, inclusiv Duplicate posibile? Originalele sunt păstrate, iar mutările au Undo.'):return
+            self.scan_job(name,src,lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx))
         ttk.Button(self.body,text='Analiză completă + mutare',command=full).pack(anchor='w',pady=4)
         def visual():
             src=source.get().strip();rec=recursive.get();level=depth.get();kind='video' if name=='Duplicate Video' else 'photo'
             if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
-            self.submit(name+' · analiză vizuală',lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx,apply=False))
+            self.scan_job(name,src,lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx,apply=False))
         ttk.Button(self.body,text='Raport complet (fără mutare)',command=visual).pack(anchor='w')
         def resume():
             p=filedialog.askopenfilename(parent=self,initialdir=self.state_dir,title='Plan salvat Media Toolkit',
@@ -1083,7 +1101,9 @@ class App(tk.Tk):
             finally:
                 with self.conversion_lock:self.conversion_jobs.pop(job_id,None)
         try:
-            self.worker.submit(f'Video Converter #{job_id}',action,profile);return True
+            if self.blocked():raise RuntimeError('Analiză activă')
+            self.worker=self.main_worker
+            self.main_worker.submit(f'Video Converter #{job_id}',action,profile);return True
         except RuntimeError as e:
             with self.conversion_lock:self.conversion_jobs.pop(job_id,None)
             messagebox.showwarning('Coada salvată',f'Lucrarea #{job_id} este salvată. Pornește-o din coadă: {e}')
@@ -1178,8 +1198,51 @@ class App(tk.Tk):
             self.submit('File Analyzer',lambda ctx:analyze(Path(p),self.state_dir,m,rec,ctx))
         ttk.Button(self.body,text='Pornește analiza',command=start).pack(anchor='w',pady=8)
 
+    def select_worker(self,w):
+        self.worker=w
+        if w.requested:self.profile.set(w.requested)
+
+    def toggle_pause(self):
+        w=self.worker
+        if w.snapshot().state=='running':
+            if w.paused.is_set():w.paused.clear()
+            else:w.paused.set()
+
+    def scan_job(self,name,src,action):
+        root=Path(src).resolve()
+        main=self.main_worker.snapshot()
+        if (main.pending or main.state in ('running','cancelling')) and main.title not in ('Diagnostic PC','Test sarcină PC'):
+            return messagebox.showwarning(name,'Așteaptă finalizarea operației principale.')
+        for key,(other,w,btn) in self.scans.items():
+            status=w.snapshot()
+            if status.pending or status.state in ('running','cancelling'):
+                if key==name or root.is_relative_to(other) or other.is_relative_to(root):
+                    return messagebox.showwarning(name,'Modul ocupat sau foldere suprapuse.')
+        if name in self.scans:
+            _,w,btn=self.scans[name]
+        else:
+            w=Worker()
+            btn=ttk.Button(self.tabs,text=name,command=lambda:self.select_worker(w))
+            btn.pack(side='left')
+        self.scans[name]=(root,w,btn)
+        def run(ctx):
+            ctx.collect_possible=True
+            return action(ctx)
+        w.submit(name,run,self.profile.get())
+        self.worker=w
+
+    def blocked(self):
+        return any(w.snapshot().pending or w.snapshot().state in ('running','cancelling')
+                   for _,w,_ in self.scans.values())
+
     def submit(self,name,action):
-        try: self.worker.submit(name,action,self.profile.get());return True
+        if self.blocked() and name not in ('Diagnostic PC','Test sarcină PC'):
+            messagebox.showinfo(name,'Analiză activă. Poți analiza în paralel fotografii și video din foldere separate.')
+            return False
+        try:
+            self.worker=self.main_worker
+            self.main_worker.submit(name,action,self.profile.get())
+            return True
         except RuntimeError as e: messagebox.showerror('Media Toolkit',str(e));return False
 
     def undo(self):
@@ -1260,9 +1323,37 @@ class App(tk.Tk):
 
     def poll(self):
         s=self.worker.snapshot()
-        self.working.set(f'{s.title} · {s.state} · {s.done}'+(f'/{s.total}' if s.total is not None else '')+f' · Coada: {s.pending}')
+        from time import monotonic
+        w=self.worker
+        now=monotonic()
+        active=s.state in ('running','cancelling')
+        paused=w.paused.is_set()
+        self.pause_btn.configure(text='Reia' if paused else 'Pauză',state='normal' if active else 'disabled')
+        for name,(_,other,btn) in self.scans.items():
+            r=other.snapshot()
+            btn.configure(text=('● ' if other is w else '')+name+(' Ⅱ' if other.paused.is_set() else ' ▶' if r.state=='running' else ''))
+        state={'running':'Pauză solicitată' if paused else 'Lucrează','cancelling':'Se anulează…','cancelled':'Anulat','completed':'Finalizat','failed':'Eroare','idle':'Pregătit'}[s.state]
+        def clock(seconds):
+            n=int(max(0,seconds))
+            return f'{n//3600:02}:{n//60%60:02}:{n%60:02}'
+        elapsed=now-w.started if active else s.elapsed
+        rate=s.done/max(.1,now-w.phase_start)
+        eta='…'
+        count=str(s.done)
+        if s.total:
+            count+=f'/{s.total} · {min(100,100*s.done/s.total):.1f}%'
+            if rate and not paused:eta=clock((s.total-s.done)/rate)
+        timing=f' · {rate:.2f}/s · rămas etapă ≈ {eta}' if active and not paused else ''
+        self.working.set(f'{s.title} · {state} · {count} · scurs {clock(elapsed)}{timing} · Coada {s.pending}')
         self.detail.set(s.message)
-        self.progress.configure(maximum=max(s.total or 1,1),value=s.done if s.total else 0)
+        animate=active and not s.total and not paused
+        if animate!=self.animating:
+            self.progress.stop()
+            self.progress.configure(mode='indeterminate' if animate else 'determinate')
+            if animate:self.progress.start(30)
+            self.animating=animate
+        if not animate:self.progress.configure(maximum=max(s.total or 1,1),value=s.done if s.total else int(s.state=='completed'))
+        self.metrics.configure(text=self.meter.text)
         self.after(150,self.poll)
 
     def on_close(self):
@@ -1270,9 +1361,11 @@ class App(tk.Tk):
         if self.prefetch_stop is not None:self.prefetch_stop.set()
         if self.sort_exact is not None:self.sort_exact.retire();self.sort_exact=None
         if self.cut_session is not None:self.cut_session.retire();self.cut_session=None
-        self.worker.close()
+        self.meter.stop.set()
+        workers=[self.main_worker]+[w for _,w,_ in self.scans.values()]
+        for w in workers:w.close()
         def wait():
-            if self.worker.stopped: self.destroy()
+            if all(w.stopped for w in workers): self.destroy()
             else: self.after(100,wait)
         wait()
 

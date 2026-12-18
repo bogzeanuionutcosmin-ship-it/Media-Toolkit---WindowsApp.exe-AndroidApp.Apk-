@@ -23,7 +23,7 @@ def existing_number(index, root, prefix, ctx):
             number=max(number,int(hit.group(1)))
     for (path,) in index.db.execute('SELECT path FROM media'):
         ctx.check();consider(Path(path).name)
-    for folder in (root,root/'Duplicate exacte',root/'Duplicate probabile',root/'Corupte'):
+    for folder in (root,root/'Duplicate exacte',root/'Duplicate probabile',root/'Duplicate posibile',root/'Corupte'):
         if folder.is_dir() and not folder.is_symlink() and not (hasattr(os.path,'isjunction') and os.path.isjunction(folder)):
             with os.scandir(folder) as stream:
                 for entry in stream:
