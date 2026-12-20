@@ -163,9 +163,9 @@ def run_acceptance(output, ctx):
         def thumbnail():
             source,dest,state=workspace('thumbnail')
             a=source/'a.mp4';shutil.copyfile(clip,a)
-            result=fix_one(a,dest,state,ctx)
+            result=fix_one(a,dest,state,ctx,allow_mkv=True)
             require(result.original.is_file() and digest(result.original,ctx)==digest(clip,ctx),'Original schimbat')
-            if result.status in ('already-visible','fixed-remux','fixed-recode'):
+            if result.status in ('already-visible','fixed-remux','fixed-recode','fixed-mkv'):
                 return 'pass',result.status
             return 'manual',result.status+': '+result.detail
 

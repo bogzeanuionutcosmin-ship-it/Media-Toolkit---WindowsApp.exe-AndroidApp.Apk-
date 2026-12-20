@@ -449,3 +449,7 @@ Buildul cu Untrunc a fost făcut din codul aplicației `42ac52f28ca00d330dd057b0
 Pachetul privat și probele sunt în `outputs/MediaToolkit-Windows-private-2026-12-17-blue-untrunc/`. Rapoartele locale sunt în folderul `MediaToolkit-checks-0213a98e29464bc79098111844e82011`, jurnalul sursei este `source-tests.log`, iar sumarul este `VALIDATION-2026-12-17.md`. Buildurile mai vechi nu au fost modificate.
 
 Încă lipsesc verificarea Thumbnail Fixer pentru MP4 pe această instalare, confirmarea audio, Netflix în paralel, copia între volume fizice și testul pe media reprezentativă autorizată. FFmpeg 9.0.2 Full provine din pachetul local anterior. Proveniența lui păstrează redistribuirea neaprobată, iar auditul complet al sursei exacte și al licențelor tuturor dependențelor nu este încheiat. Windows nu este declarat finalizat. Nu a început Androidul.
+
+## MT62 — Miniaturi Windows
+
+După MT61 (fc8f989), un MP4 sintetic H.264 pe PC a returnat 8004b200. Aceleași fluxuri în MKV au primit miniatură. Thumbnail Fixer încearcă opțional MKV prin copierea tuturor fluxurilor, înaintea remuxului MP4 la această eroare. Originalul rămâne pe loc la succes MKV. Verificarea Shell precedă decodarea completă a rezultatului, care rămâne obligatorie înainte de publicare. 14 teste de reparare și miniaturi trecute. Proba locală a confirmat test_Fixed.mkv cu MP4 intact. Nu se modifică asocierile Windows. Nu există încă benchmark pe loturi mari. Android amânat.

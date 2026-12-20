@@ -114,3 +114,21 @@ class Health(unittest.TestCase):
         ffmpeg(['-i',self.clip,'-frames:v','1',image],context())
         result=probe_thumbnail(image,context(),20)
         self.assertIn(result.status,('available','not-returned'))
+
+    def test_mkv_preserves_source(self):
+        before=self.clip.read_bytes()
+        missing=Thumbnail('not-returned','HRESULT 8004b200')
+        ok=Thumbnail('available','bitmap')
+        with patch('media_toolkit.thumbnail.probe_thumbnail',side_effect=[missing,ok,ok]):
+            result=fix_one(self.clip,self.out,self.state,context(),allow_mkv=True)
+        self.assertEqual(result.status,'fixed-mkv')
+        self.assertEqual(result.output.suffix,'.mkv')
+        self.assertEqual(self.clip.read_bytes(),before)
+
+    def test_rejected_shell_skips_second_decode(self):
+        missing=Thumbnail('not-returned','HRESULT 8004b200')
+        with patch('media_toolkit.thumbnail.probe_thumbnail',return_value=missing),patch('media_toolkit.thumbnail.verified_video') as verify:
+            result=fix_one(self.clip,self.out,self.state,context(),allow_mkv=True)
+        verify.assert_not_called()
+        self.assertEqual(result.status,'unfixed')
+        self.assertTrue(self.clip.exists())
