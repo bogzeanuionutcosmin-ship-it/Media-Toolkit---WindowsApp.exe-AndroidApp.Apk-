@@ -12,9 +12,9 @@ from time import monotonic,sleep
 from .catalog import Catalog
 from .converter import direct_directory,disk_guard,FORMATS
 from .engine import ffmpeg,MediaError,stop_process
-from .files import available,identity,Journal,publish_file
+from .files import identity
 from .jobs import Cancelled
-from .media_health import diagnose,verified_video,quarantine,stream_summary
+from .media_health import diagnose,verified_video,stream_summary
 
 
 @dataclass(frozen=True)
@@ -96,68 +96,74 @@ class Fix:
     detail:str
 
 
-def fix_one(source,destination,state,ctx,*,allow_recode=False,allow_mkv=False,root=None,expected=None):
-    source=Path(source).absolute();root=Path(root or source.parent).absolute();before=identity(source)
+def stream_hashes(path,ctx):
+    hashes=ffmpeg(['-xerror','-i',path,'-map','0','-c','copy','-f','streamhash','-hash','sha256','pipe:1'],ctx)
+    if not hashes.strip():raise MediaError('Lipsesc amprentele fluxurilor')
+    return hashes
+
+
+def replace_checked(source,stage,before,verified,ctx):
+    # Keep a hard link outside the disposable stage until the final Shell probe.
+    import uuid
+    backup=source.with_name('.mt-original-'+uuid.uuid4().hex+'.bak')
+    ctx.check()
+    os.link(source,backup)
+    try:
+        if identity(backup)!=before or identity(source)!=before or identity(stage)!=verified:
+            raise MediaError('Sursă sau rezultat schimbat')
+        os.replace(stage,source)
+    except BaseException:
+        backup.unlink()
+        raise
+    try:
+        final=probe_thumbnail(source,ctx)
+        ctx.check()
+        if final.status!='available' or identity(source)!=verified or identity(backup)!=before:
+            raise MediaError('Verificarea finală a eșuat')
+    except BaseException:
+        try:
+            if identity(source)[:2]!=verified[:2]:raise OSError('Fișier înlocuit extern')
+            os.replace(backup,source)
+        except (OSError,ValueError) as error:
+            raise RuntimeError(f'Restaurare blocată. Original salvat în {backup}') from error
+        raise
+    backup.unlink()
+    return Fix(source,'fixed-remux',source,source,final.detail)
+
+
+def fix_one(source,destination,state,ctx,*,expected=None):
+    source=Path(source).absolute()
+    before=identity(source)
     if expected is not None and before[2:]!=list(expected):raise MediaError('Sursă schimbată după inventar')
     ctx.progress(0,None,f'{source.name} · verific miniatura în Windows',force=True)
-    original_probe=probe_thumbnail(source,ctx)
-    if original_probe.status=='available':return Fix(source,'already-visible',source,None,original_probe.detail)
-    if original_probe.status=='unavailable':return Fix(source,'uncertain-shell',source,None,original_probe.detail)
-    ctx.progress(0,None,f'{source.name} · verific integritatea video și audio',force=True)
-    check=diagnose(source,ctx)
-    if identity(source)!=before:raise MediaError('Sursă schimbată')
-    if check.status=='corrupt':
-        try:original=quarantine(source,root,state,before,ctx)
-        except (OSError,ValueError,RuntimeError) as e:return Fix(source,'corrupt-held',source,None,check.detail+' | '+str(e))
-        return Fix(source,'corrupt',original,None,check.detail)
-    if check.status!='healthy':return Fix(source,'uncertain-media',source,None,check.detail)
-    destination=direct_directory(destination);fixed=direct_directory(destination/'Fixate');guard=disk_guard(fixed)
-    ext=source.suffix.lower().lstrip('.');ext=ext if ext in FORMATS else 'mkv'
-    attempts=[('remux',ext,['-map','0','-c','copy',*(['-movflags','+faststart'] if ext in ('mp4','mov') else [])])]
-    if allow_mkv and ext!='mkv':
-        # This PC has a working MKV handler but fails to extract MP4 thumbnails.
-        first=ext=='mp4' and '8004b200' in original_probe.detail.lower()
-        attempts.insert(0 if first else 1,('mkv','mkv',['-map','0','-c','copy']))
-    if allow_recode:attempts.append(('recode','mp4',['-map','0:V:0','-map','0:a?','-c:v','libx264','-preset','veryfast','-crf','18','-pix_fmt','yuv420p',
-        '-vf','scale=trunc(iw/2)*2:trunc(ih/2)*2','-fps_mode','passthrough','-c:a','aac','-b:a','160k',
-        '-threads',str(ctx.profile.threads),'-movflags','+faststart']))
-    notes=[original_probe.detail]
-    with tempfile.TemporaryDirectory(prefix='.mt-thumbnail-',dir=fixed) as temp:
-        for i,(mode,ext,args) in enumerate(attempts):
-            stage=Path(temp)/f'proba-{mode}.{ext}'
-            try:
-                ctx.progress(0,None,f'{source.name} · {mode} → {ext.upper()} · copie temporară',force=True)
-                ffmpeg(['-xerror','-i',source,*args,stage],ctx,guard=guard)
-                verified=identity(stage)
-                candidate=probe_thumbnail(stage,ctx)
-                if candidate.status!='available':
-                    notes.append(f'{mode}: {candidate.detail}');continue
-                ctx.progress(0,None,f'{source.name} · miniatură găsită, verific copia integral',force=True)
-                if identity(stage)!=verified:raise MediaError('Copie schimbată')
-                verified_video(stage,ctx,check.meta,copied=mode in ('remux','mkv'))
-                if mode in ('remux','mkv') and stream_summary(source,ctx)!=stream_summary(stage,ctx):raise MediaError('Fluxurile remux diferă')
-                if identity(source)!=before or identity(stage)!=verified:raise MediaError('Sursă sau rezultat schimbat')
-                out=available(fixed/(source.stem+'_Fixed.'+ext));ctx.check();publish_file(stage,out)
-                final=probe_thumbnail(out,ctx)
-                if identity(out)!=verified or identity(source)!=before:
-                    return Fix(source,'candidate-only',source,out,'Sursă sau rezultat schimbat în timpul verificării Shell')
-                if final.status!='available':return Fix(source,'candidate-only',source,out,'Miniatură finală neconfirmată; original păstrat')
-                if mode=='mkv':
-                    return Fix(source,'fixed-mkv',source,out,'Miniatură MKV confirmată. Original păstrat pe loc.')
-                originals=direct_directory(destination/'Originale')
-                if source.parent==originals:return Fix(source,'fixed-'+mode,source,out,final.detail)
-                original=available(originals/source.name)
-                try:
-                    with Journal(Path(state)/'journal.sqlite3') as journal:
-                        if identity(out)!=verified:raise ValueError('Rezultat schimbat înaintea mutării')
-                        journal.move(source,original,ctx,kind='thumbnail-original',expected=before)
-                except (OSError,ValueError,RuntimeError) as e:return Fix(source,'candidate-only',source,out,'Miniatură confirmată; mutare original neconfirmată: '+str(e))
-                return Fix(source,'fixed-'+mode,original,out,final.detail)
-            except (OSError,ValueError,MediaError) as e:notes.append(mode+': '+str(e)[:300])
-    return Fix(source,'unfixed',source,None,' | '.join(notes))
+    original=probe_thumbnail(source,ctx)
+    if original.status=='available':return Fix(source,'already-visible',source,None,original.detail)
+    if original.status!='not-returned':return Fix(source,'uncertain-shell',source,None,original.detail)
+    ext=source.suffix.lower().lstrip('.')
+    if ext not in FORMATS or source.stat().st_nlink!=1 or not before[2]:
+        return Fix(source,'unfixed',source,None,'Format neacceptat, legături multiple sau fișier gol')
+    args=['-map','0','-map_metadata','0','-map_chapters','0','-c','copy']
+    if ext in ('mp4','mov'):args+=['-movflags','+faststart']
+    with tempfile.TemporaryDirectory(prefix='.mt-thumbnail-',dir=source.parent) as temp:
+        stage=Path(temp)/source.name
+        try:
+            ctx.progress(0,None,f'{source.name} · reconstruiesc fără recodare',force=True)
+            ffmpeg(['-xerror','-i',source,*args,stage],ctx,guard=disk_guard(source.parent))
+            verified=identity(stage)
+            candidate=probe_thumbnail(stage,ctx)
+            if candidate.status!='available':return Fix(source,'unfixed',source,None,candidate.detail)
+            ctx.progress(0,None,f'{source.name} · verific integral originalul și rezultatul',force=True)
+            check=diagnose(source,ctx)
+            if check.status!='healthy':return Fix(source,'uncertain-media',source,None,check.detail)
+            verified_video(stage,ctx,check.meta,copied=True)
+            if stream_summary(source,ctx)!=stream_summary(stage,ctx) or stream_hashes(source,ctx)!=stream_hashes(stage,ctx):
+                raise MediaError('Fluxurile diferă')
+            return replace_checked(source,stage,before,verified,ctx)
+        except (OSError,ValueError,MediaError) as error:
+            return Fix(source,'unfixed',source,None,str(error)[:500])
 
 
-def fix_thumbnails(source,destination,state,ctx,allow_recode=False,allow_mkv=False):
+def fix_thumbnails(source,destination,state,ctx):
     source=Path(source).absolute();state=direct_directory(state)
     if not source.is_file() and not source.is_dir():raise ValueError('Sursă invalidă')
     fd,report=tempfile.mkstemp(prefix='thumbnails-',suffix='.csv',dir=state)
@@ -166,7 +172,7 @@ def fix_thumbnails(source,destination,state,ctx,allow_recode=False,allow_mkv=Fal
         writer=csv.writer(stream);writer.writerow(['sursă','stare','original','rezultat','detalii'])
         def one(path,root,expected=None):
             try:
-                result=fix_one(path,destination,state,ctx,allow_recode=allow_recode,allow_mkv=allow_mkv,root=root,expected=expected)
+                result=fix_one(path,destination,state,ctx,expected=expected)
                 counts[result.status]=counts.get(result.status,0)+1
                 writer.writerow([result.source,result.status,result.original,result.output or '',result.detail])
             except Cancelled:writer.writerow([path,'anulat','','','Verifică rezultatele și jurnalul']);stream.flush();raise
@@ -178,7 +184,6 @@ def fix_thumbnails(source,destination,state,ctx,allow_recode=False,allow_mkv=Fal
             with Catalog(state) as index:
                 total=index.scan(source,ctx,False,'video')
                 for i,row in enumerate(index.rows('video'),1):one(row[1],source,row[2:4]);ctx.progress(i,total,str(counts))
-    labels={'fixed-mkv':'MKV în Fixate (original păstrat)','fixed-remux':'Reparate fără recodare',
-            'fixed-recode':'Recodate','already-visible':'Deja vizibile','unfixed':'Windows nu a confirmat miniatura, original păstrat',
-            'uncertain-shell':'Windows indisponibil','candidate-only':'Copie de verificat','error':'Erori'}
+    labels={'fixed-remux':'Reparate pe loc','already-visible':'Deja vizibile','unfixed':'Nereparate',
+            'uncertain-media':'Integritate neconfirmată','uncertain-shell':'Windows indisponibil','error':'Erori'}
     return '; '.join(f'{labels.get(k,k)}: {v}' for k,v in sorted(counts.items()))+f'. Raport: {report}'
