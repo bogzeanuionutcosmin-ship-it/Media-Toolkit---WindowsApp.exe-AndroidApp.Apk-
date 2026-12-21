@@ -1071,6 +1071,9 @@ class App(tk.Tk):
             def setup_video(undo=False):
                 self.submit('Explorer video',lambda ctx:configure_all(ctx,undo))
             ttk.Label(form,text='Verifică 22 de extensii video. Completează numai asocierile lipsă din contul curent și verifică fiecare modificare pe un clip de test. Playerul implicit rămâne același.',wraplength=680).pack(anchor='w',pady=6)
+            ttk.Button(form,text='Activează miniaturi F4V, MXF, RM și RMVB',style='Primary.TButton',
+                       command=lambda:self.submit('Explorer video',lambda ctx:configure_all(ctx,special_only=True))).pack(anchor='w',pady=6)
+            ttk.Label(form,text='Pentru aceste patru extensii, MediaToolkit folosește un furnizor Explorer cu FFmpeg. Păstrează aplicația în acest folder cât timp asocierea este activă. Clipurile sunt doar citite.',wraplength=680).pack(anchor='w',pady=5)
             buttons=ttk.Frame(form)
             buttons.pack(anchor='w')
             ttk.Button(buttons,text='Verifică și repară toate asocierile video',command=setup_video).pack(side='left')

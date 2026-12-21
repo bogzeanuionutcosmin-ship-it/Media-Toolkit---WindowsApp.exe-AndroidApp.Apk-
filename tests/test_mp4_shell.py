@@ -67,3 +67,15 @@ class MP4(unittest.TestCase):
             with self.assertRaises(ValueError):shell.configure(Mock(),ext='.3gp')
             install.assert_called_once_with('.3gp')
             remove.assert_called_once_with('.3gp')
+
+    def test_only_requested_extensions(self):
+        with patch.object(shell,'registered',return_value=None),patch.object(shell,'configure',return_value='OK') as configure:
+            shell.configure_all(Mock(),special_only=True)
+            self.assertEqual([x.kwargs['ext'] for x in configure.call_args_list],sorted(shell.SPECIAL))
+
+    def test_custom_rollback(self):
+        with patch.object(shell,'make_sample',side_effect=lambda p,c:p.touch()),patch.object(shell,'probe_thumbnail',return_value=Thumbnail('not-returned','missing')),patch.object(shell,'register_provider') as register,patch.object(shell,'install') as install,patch.object(shell,'notify'),patch.object(shell,'remove') as remove:
+            with self.assertRaises(ValueError):shell.configure(Mock(),ext='.mxf')
+            register.assert_called_once()
+            install.assert_called_once_with('.mxf')
+            remove.assert_called_once_with('.mxf')
