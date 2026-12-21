@@ -41,6 +41,7 @@ class Status:
     message: str = ''
     pending: int = 0
     elapsed: float = 0.0
+    file_percent: int | None = None
 
 
 class Context:
@@ -168,7 +169,7 @@ class Worker:
                     if total!=self._status.total or done<self._status.done:
                         self.phase_start=monotonic()
                     self._status = replace(self._status, done=done, total=total,
-                                           message=message, elapsed=monotonic()-start)
+                                           message=message, file_percent=getattr(ctx,"file_percent",None), elapsed=monotonic()-start)
             try:
                 effective = runtime_profile(profile)
                 with background_worker():

@@ -130,7 +130,7 @@ class Health(unittest.TestCase):
         self.assertEqual(self.clip.read_bytes(),b'')
 
     def test_rejected_shell_skips_second_decode(self):
-        missing=Thumbnail('not-returned','HRESULT 8004b200')
+        missing=Thumbnail('not-returned','missing')
         with patch('media_toolkit.thumbnail.probe_thumbnail',return_value=missing),patch('media_toolkit.thumbnail.verified_video') as verify:
             result=fix_one(self.clip,self.out,self.state,context())
         verify.assert_not_called()

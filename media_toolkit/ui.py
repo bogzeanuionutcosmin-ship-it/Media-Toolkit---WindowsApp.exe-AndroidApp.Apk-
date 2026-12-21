@@ -88,6 +88,11 @@ class App(tk.Tk):
         ttk.Label(status,text='●',style='StatusDot.TLabel').pack(side='left',padx=(0,7))
         ttk.Label(status,textvariable=self.working,style='Status.TLabel').pack(side='left')
         ttk.Label(bottom,textvariable=self.detail,style='Detail.TLabel',wraplength=1020).pack(anchor='w',pady=(2,5))
+        self.file_row=ttk.Frame(bottom,style='Bottom.TFrame')
+        self.file_text=ttk.Label(self.file_row,style='Detail.TLabel',width=33)
+        self.file_text.pack(side='left')
+        self.file_bar=ttk.Progressbar(self.file_row,maximum=100,style='Accent.Horizontal.TProgressbar')
+        self.file_bar.pack(side='left',fill='x',expand=True)
         self.progress=ttk.Progressbar(bottom,mode='determinate',style='Accent.Horizontal.TProgressbar'); self.progress.pack(fill='x',pady=(2,9))
         ttk.Button(bottom,text='Anulează',style='Secondary.TButton',command=lambda:self.worker.cancel_current()).pack(side='left')
         ttk.Button(bottom,text='Undo',style='Secondary.TButton',command=self.undo).pack(side='right')
@@ -100,7 +105,6 @@ class App(tk.Tk):
         self.metrics.pack(side='left',padx=6)
         from .meter import Meter
         self.meter=Meter()
-        self.animating=False
         self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.home(); self.after(150,self.poll)
 
@@ -1059,6 +1063,15 @@ class App(tk.Tk):
             option('format','Format cadre',('png','jpg','webp'),'png');option('interval','Interval secunde (gol=toate)');option('start','Început opțional');option('end','Sfârșit opțional')
             option('recovery','Decodare',('Strictă','Recuperare tolerantă'),'Strictă')
             ttk.Checkbutton(form,text='Permite depășirea estimării, păstrează rezerva de disc',variable=allow_estimate).pack(anchor='w')
+        elif name=='Thumbnail Fixer':
+            from .mp4_shell import configure
+            def setup_mp4(undo=False):
+                self.submit('Explorer MP4',lambda ctx:configure(ctx,undo))
+            ttk.Label(form,text='Dacă lipsesc miniaturile MP4, încearcă întâi configurarea Explorer. Se aplică doar contului curent, fără a modifica videoclipurile sau playerul. Testul nereușit retrage asocierea.',wraplength=680).pack(anchor='w',pady=6)
+            buttons=ttk.Frame(form)
+            buttons.pack(anchor='w')
+            ttk.Button(buttons,text='Activează miniaturile MP4 în Windows',command=setup_mp4).pack(side='left')
+            ttk.Button(buttons,text='Retrage asocierea MediaToolkit',command=lambda:setup_mp4(True)).pack(side='left',padx=8)
         elif name=='Video Repair':
             reference=tk.StringVar();self.path_field('Clip de referință Untrunc · model sau folder (aceeași cameră/setări)',reference,allow_folder=True,parent=form)
             ttk.Checkbutton(form,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
@@ -1345,13 +1358,12 @@ class App(tk.Tk):
         timing=f' · {rate:.2f}/s · rămas etapă ≈ {eta}' if active and not paused else ''
         self.working.set(f'{s.title} · {state} · {count} · scurs {clock(elapsed)}{timing} · Coada {s.pending}')
         self.detail.set(s.message)
-        animate=active and not s.total and not paused
-        if animate!=self.animating:
-            self.progress.stop()
-            self.progress.configure(mode='indeterminate' if animate else 'determinate')
-            if animate:self.progress.start(30)
-            self.animating=animate
-        if not animate:self.progress.configure(maximum=max(s.total or 1,1),value=s.done if s.total else int(s.state=='completed'))
+        self.progress.configure(maximum=max(s.total or 1,1),value=s.done if s.total else int(s.state=='completed'))
+        if s.file_percent is not None and (active or s.state=='completed'):
+            if not self.file_row.winfo_manager():self.file_row.pack(fill='x',before=self.progress,pady=3)
+            self.file_text.configure(text=f'Fișier · etape {s.file_percent}%    /    Lot ↓')
+            self.file_bar.configure(value=s.file_percent)
+        else:self.file_row.pack_forget()
         self.metrics.configure(text=self.meter.text)
         self.after(150,self.poll)
 
