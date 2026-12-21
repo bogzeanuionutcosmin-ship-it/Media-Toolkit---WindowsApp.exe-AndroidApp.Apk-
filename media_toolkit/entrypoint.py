@@ -5,6 +5,13 @@ import sys
 def main(args=None):
     args=list(sys.argv[1:] if args is None else args)
     if not args:
+        if getattr(sys,'frozen',False):
+            import os
+            # Resolve bundled Tk data relative to the application on restricted Windows profiles.
+            base=os.path.dirname(sys.executable)
+            if os.path.samefile(base,os.getcwd()):
+                for key,folder in [('TCL_LIBRARY','_tcl_data'),('TK_LIBRARY','_tk_data')]:
+                    os.environ[key]=os.path.relpath(os.path.join(sys._MEIPASS,folder),base)
         from .ui import main as gui
         gui();return 0
     if len(args)==4 and args[0]=='--assemble-private' and getattr(sys,'frozen',False):
