@@ -54,3 +54,41 @@ class WindowsUi(unittest.TestCase):
             preview=tk.PhotoImage(data=PPM_HEADER+bytes(FRAME_BYTES),format='PPM',master=app)
             self.assertEqual((preview.width(),preview.height()),(WIDTH,HEIGHT))
         finally:app.destroy()
+
+    def test_result_dialog_queue(self):
+        from media_toolkit import ui
+        from media_toolkit.jobs import Worker,Cancelled
+        import time
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ui,'state_dir',return_value=Path(tmp)):
+            app=ui.App()
+            background=Worker(app.results)
+            try:
+                app.withdraw()
+                def warn(ctx):
+                    ctx.progress(22,22,'Explorer',force=True)
+                    return 'Existente (17) · Neconfirmate (4)'
+                def fail(ctx):raise ValueError('test')
+                def cancel(ctx):raise Cancelled('test')
+                app.main_worker.submit('Explorer video',warn)
+                app.main_worker.submit('B',fail)
+                app.main_worker.submit('C',cancel)
+                background.submit('Scanare',lambda ctx:'Rezultat')
+                end=time.monotonic()+10
+                while app.results.qsize()<4 and time.monotonic()<end:time.sleep(.02)
+                self.assertEqual(app.results.qsize(),4)
+                titles=[]
+                for _ in range(4):
+                    app.show_result()
+                    window=app.result_window
+                    app.show_result()
+                    self.assertIs(app.result_window,window)
+                    titles.append(window.title().split(' · ')[-1])
+                    next(w for w in window.winfo_children() if w.winfo_class()=='TButton').invoke()
+                app.show_result()
+                self.assertIsNone(app.result_window)
+                self.assertCountEqual(titles,['Finalizată cu avertismente','Operațiune eșuată',
+                                              'Operațiune anulată','Operațiune finalizată'])
+            finally:
+                background.close()
+                app.worker.close()
+                app.destroy()

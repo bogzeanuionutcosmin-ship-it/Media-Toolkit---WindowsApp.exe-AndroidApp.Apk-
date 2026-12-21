@@ -94,7 +94,8 @@ class Context:
 
 
 class Worker:
-    def __init__(self):
+    def __init__(self,results=None):
+        self.results=results
         self._q = Queue(maxsize=32)
         self._lock = Lock()
         self._status = Status()
@@ -187,3 +188,5 @@ class Worker:
                 self.paused.clear()
                 self._status = replace(self._status, state=state, message=message,
                                        elapsed=monotonic()-start)
+                if self.results is not None:
+                    self.results.put_nowait(self._status)

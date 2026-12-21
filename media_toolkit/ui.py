@@ -55,7 +55,10 @@ def state_dir():
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Media Toolkit'); self.geometry('1100x760'); self.minsize(900,650)
-        self.worker=Worker(); self.conversion_jobs={};self.conversion_lock=Lock(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_exact=None; self.cut_session=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
+        self.results=Queue()
+        self.result_window=None
+        self.closing=False
+        self.worker=Worker(self.results); self.conversion_jobs={};self.conversion_lock=Lock(); self.sort_updates=Queue(maxsize=1); self.play_updates=Queue(maxsize=1); self.play_stop=None; self.prefetch_stop=None; self.sort_exact=None; self.cut_session=None; self.sort_token=0; self.sort_keys=[]; self.state_dir=state_dir(); self.state_dir.mkdir(parents=True,exist_ok=True)
         self.main_worker=self.worker
         self.scans={}
         self.profile=tk.StringVar(value='Echilibrat'); self.working=tk.StringVar(value='Pregătit'); self.detail=tk.StringVar()
@@ -308,7 +311,7 @@ class App(tk.Tk):
                 finally:
                     if not published:publish()
                 return payload['error'] or payload.get('notice') or 'Preview pregătit'
-            if not self.submit('Media Sorter',job):current['busy']=False
+            if not self.submit('Media Sorter · cadru' if action is None and not reload_folders else 'Media Sorter',job):current['busy']=False
         def load():
             if current['busy'] or not source.get().strip():return
             image.configure(image='',text='Se încarcă inventarul…')
@@ -1233,7 +1236,7 @@ class App(tk.Tk):
         if name in self.scans:
             _,w,btn=self.scans[name]
         else:
-            w=Worker()
+            w=Worker(self.results)
             btn=ttk.Button(self.tabs,text=name,command=lambda:self.select_worker(w))
             btn.pack(side='left')
         self.scans[name]=(root,w,btn)
@@ -1333,6 +1336,70 @@ class App(tk.Tk):
                     f"verificare manuală {counts['uncertain']}")
         self.submit('Verificare jurnal',action)
 
+    def show_result(self):
+        if self.closing or self.result_window is not None:return
+        try:result=self.results.get_nowait()
+        except Empty:return
+        # Internal repaint and preview requests can run many times during one action.
+        if result.state=='completed' and result.title in (
+                'Previzualizare cadru','Duplicate · pagină','Duplicate · preview pereche','Media Sorter · cadru'):
+            return
+        p=PALETTE
+        detail=str(result.message)
+        title,color={
+            'completed':('Operațiune finalizată','#47DFB0'),
+            'failed':('Operațiune eșuată','#FF8989'),
+            'cancelled':('Operațiune anulată','#FFC569'),
+        }[result.state]
+        if result.state=='completed':
+            if 'în pauză' in detail.lower() or ': paused;' in detail:title,color='Operațiune în pauză','#FFC569'
+            elif detail.startswith('Lucrare anulată'):title,color='Operațiune anulată','#FFC569'
+            elif any(x in detail for x in ('completed-with-issues','Neconfirmate','Acces refuzat','Fără miniatură','Erori:')):
+                title,color='Finalizată cu avertismente','#FFC569'
+        win=tk.Toplevel(self)
+        self.result_window=win
+        win.withdraw()
+        win.title('Media Toolkit · '+title)
+        win.transient(self)
+        win.configure(bg=p['surface'])
+        win.columnconfigure(0,weight=1)
+        win.rowconfigure(3,weight=1)
+        def label(text,size,fg,row,pady):
+            tk.Label(win,text=text,font=('Segoe UI',size,'bold'),fg=fg,bg=p['surface'],
+                     anchor='w').grid(row=row,column=0,sticky='ew',padx=22,pady=pady)
+        label(title,17,color,0,(18,3))
+        label(result.title,12,p['text'],1,0)
+        minutes,seconds=divmod(int(result.elapsed),60)
+        duration=f'Durată {minutes//60:02}:{minutes%60:02}:{seconds:02}'
+        if result.total:duration+=f'    ·    Ultima etapă {result.done}/{result.total}'
+        label(duration,10,p['muted'],2,(4,14))
+        body=ttk.Frame(win)
+        body.grid(row=3,column=0,padx=22,sticky='nsew')
+        info=tk.Text(body,width=62,height=7,font=('Segoe UI',10),wrap='word',padx=12,pady=10,
+                     bg=p['field'],fg=p['text'],relief='flat',highlightthickness=0)
+        scroll=ttk.Scrollbar(body,command=info.yview)
+        scroll.pack(side='right',fill='y')
+        info.configure(yscrollcommand=scroll.set)
+        info.insert('1.0',detail.replace(' · ','\n') if result.title=='Explorer video' else detail)
+        info.configure(state='disabled')
+        info.pack(fill='both',expand=True)
+        def dismiss(event=None):
+            if self.result_window is win:
+                self.result_window=None
+                win.destroy()
+            return 'break'
+        win.protocol('WM_DELETE_WINDOW',dismiss)
+        win.bind('<Escape>',dismiss)
+        win.bind('<Return>',dismiss)
+        ttk.Button(win,text='OK',style='Primary.TButton',command=dismiss).grid(
+            row=4,column=0,sticky='e',padx=22,pady=16)
+        win.update_idletasks()
+        x=self.winfo_rootx()+(self.winfo_width()-win.winfo_reqwidth())//2
+        y=self.winfo_rooty()+(self.winfo_height()-win.winfo_reqheight())//2
+        win.geometry(f'+{max(0,x)}+{max(0,y)}')
+        win.deiconify()
+        win.lift()
+
     def poll(self):
         s=self.worker.snapshot()
         from time import monotonic
@@ -1366,8 +1433,10 @@ class App(tk.Tk):
         else:self.file_row.pack_forget()
         self.metrics.configure(text=self.meter.text)
         self.after(150,self.poll)
+        self.show_result()
 
     def on_close(self):
+        self.closing=True
         if self.play_stop is not None:self.play_stop.set()
         if self.prefetch_stop is not None:self.prefetch_stop.set()
         if self.sort_exact is not None:self.sort_exact.retire();self.sort_exact=None
