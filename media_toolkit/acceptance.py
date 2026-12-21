@@ -164,11 +164,8 @@ def run_acceptance(output, ctx):
             source,dest,state=workspace('thumbnail')
             a=source/'a.mp4';shutil.copyfile(clip,a)
             result=fix_one(a,dest,state,ctx)
-            if result.status=='fixed-remux':
-                require(result.output==a and a.is_file(),'Rezultat lipsă')
-                return 'pass',result.status
             require(a.is_file() and digest(a,ctx)==digest(clip,ctx),'Original schimbat')
-            if result.status=='already-visible':
+            if result.status in ('already-visible','refreshed'):
                 return 'pass',result.status
             return 'manual',result.status+': '+result.detail
 

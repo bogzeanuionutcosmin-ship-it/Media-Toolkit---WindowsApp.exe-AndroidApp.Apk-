@@ -63,18 +63,6 @@ class Health(unittest.TestCase):
         self.assertEqual(r.status,'partial-verified');self.assertIsNotNone(r.output)
         self.assertGreater(verified_video(r.output,context())['decoded_frames'],0)
         self.assertEqual(r.original.read_bytes(),before)
-    def test_replaced_output_during_shell_check_holds_original(self):
-        before=self.clip.read_bytes()
-        def shell(path,ctx):
-            if path==self.clip:return Thumbnail('not-returned','missing')
-            if path.parent!=self.src:path.write_bytes(b'changed')
-            return Thumbnail('available','bitmap')
-        with patch('media_toolkit.thumbnail.probe_thumbnail',side_effect=shell):
-            result=fix_one(self.clip,self.out,self.state,context())
-        self.assertEqual(result.status,'unfixed')
-        self.assertEqual(self.clip.read_bytes(),before)
-        self.assertIsNone(result.output)
-
     def test_shell_child_cannot_replace_existing_file(self):
         from media_toolkit.thumbnail import child_probe
         before=self.clip.read_bytes()
@@ -87,34 +75,22 @@ class Health(unittest.TestCase):
             with patch('media_toolkit.thumbnail.probe_thumbnail',return_value=Thumbnail(status,status)):
                 r=fix_one(self.clip,self.out,self.state,context())
             self.assertIsNone(r.output);self.assertTrue(self.clip.exists())
-    def test_thumbnail_checked_in_place(self):
-        missing=Thumbnail('not-returned','missing');ok=Thumbnail('available','bitmap')
-        before=self.clip.stat().st_ino
-        with patch('media_toolkit.thumbnail.probe_thumbnail',side_effect=[missing,ok,ok]):
-            r=fix_one(self.clip,self.out,self.state,context())
-        self.assertEqual(r.status,'fixed-remux',r.detail)
-        self.assertEqual(r.output,self.clip)
-        self.assertNotEqual(before,self.clip.stat().st_ino)
-        self.assertEqual(list(self.src.iterdir()),[self.clip])
-        self.assertFalse(self.out.exists())
+    @unittest.skipUnless(os.name=='nt','Windows Shell only')
+    def test_refresh_never_rewrites(self):
+        for status in ('available','not-returned','unavailable'):
+            before=self.clip.read_bytes()
+            stat=self.clip.stat()
+            with patch('media_toolkit.thumbnail.probe_thumbnail',side_effect=[
+                    Thumbnail('not-returned','missing'),Thumbnail(status,'probe')]):
+                r=fix_one(self.clip,self.out,self.state,context())
+            self.assertEqual(r.status,'refreshed' if status=='available' else 'unfixed')
+            self.assertIsNone(r.output)
+            self.assertEqual(stat.st_ino,self.clip.stat().st_ino)
+            self.assertEqual(stat.st_mtime_ns,self.clip.stat().st_mtime_ns)
+            self.assertEqual(before,self.clip.read_bytes())
+            self.assertEqual(list(self.src.iterdir()),[self.clip])
+            self.assertFalse(self.out.exists())
 
-    def test_thumbnail_final_failure_restores_original(self):
-        before=self.clip.read_bytes();inode=self.clip.stat().st_ino
-        missing=Thumbnail('not-returned','missing');ok=Thumbnail('available','bitmap')
-        with patch('media_toolkit.thumbnail.probe_thumbnail',side_effect=[missing,ok,missing]) as shell:
-            r=fix_one(self.clip,self.out,self.state,context())
-        self.assertEqual(shell.call_count,3,r.detail)
-        self.assertEqual(r.status,'unfixed')
-        self.assertEqual(self.clip.read_bytes(),before)
-        self.assertEqual(self.clip.stat().st_ino,inode)
-        self.assertEqual(list(self.src.iterdir()),[self.clip])
-
-    def test_changed_stream_rejected(self):
-        before=self.clip.read_bytes()
-        with patch('media_toolkit.thumbnail.probe_thumbnail',side_effect=[Thumbnail('not-returned',''),Thumbnail('available','')]),patch('media_toolkit.thumbnail.stream_hashes',side_effect=[b'a',b'b']):
-            r=fix_one(self.clip,self.out,self.state,context())
-        self.assertEqual(r.status,'unfixed')
-        self.assertEqual(self.clip.read_bytes(),before)
     @unittest.skipUnless(os.name=='nt','Windows Shell only')
     def test_native_shell_probe(self):
         image=self.root/'sample.png'
@@ -128,11 +104,3 @@ class Health(unittest.TestCase):
             r=fix_one(self.clip,self.out,self.state,context())
         self.assertEqual(r.status,'unfixed')
         self.assertEqual(self.clip.read_bytes(),b'')
-
-    def test_rejected_shell_skips_second_decode(self):
-        missing=Thumbnail('not-returned','missing')
-        with patch('media_toolkit.thumbnail.probe_thumbnail',return_value=missing),patch('media_toolkit.thumbnail.verified_video') as verify:
-            result=fix_one(self.clip,self.out,self.state,context())
-        verify.assert_not_called()
-        self.assertEqual(result.status,'unfixed')
-        self.assertTrue(self.clip.exists())

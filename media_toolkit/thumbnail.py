@@ -10,11 +10,11 @@ import tempfile
 from time import monotonic,sleep
 
 from .catalog import Catalog
-from .converter import direct_directory,disk_guard,FORMATS
-from .engine import ffmpeg,MediaError,stop_process
+from .converter import direct_directory
+from .engine import MediaError,stop_process
 from .files import identity
 from .jobs import Cancelled
-from .media_health import diagnose,verified_video,stream_summary
+
 
 
 @dataclass(frozen=True)
@@ -96,41 +96,6 @@ class Fix:
     detail:str
 
 
-def stream_hashes(path,ctx):
-    hashes=ffmpeg(['-xerror','-i',path,'-map','0','-c','copy','-f','streamhash','-hash','sha256','pipe:1'],ctx)
-    if not hashes.strip():raise MediaError('Lipsesc amprentele fluxurilor')
-    return hashes
-
-
-def replace_checked(source,stage,before,verified,ctx):
-    # Keep a hard link outside the disposable stage until the final Shell probe.
-    import uuid
-    backup=source.with_name('.mt-original-'+uuid.uuid4().hex+'.bak')
-    ctx.check()
-    os.link(source,backup)
-    try:
-        if identity(backup)!=before or identity(source)!=before or identity(stage)!=verified:
-            raise MediaError('Sursă sau rezultat schimbat')
-        os.replace(stage,source)
-    except BaseException:
-        backup.unlink()
-        raise
-    try:
-        final=probe_thumbnail(source,ctx)
-        ctx.check()
-        if final.status!='available' or identity(source)!=verified or identity(backup)!=before:
-            raise MediaError('Verificarea finală a eșuat')
-    except BaseException:
-        try:
-            if identity(source)[:2]!=verified[:2]:raise OSError('Fișier înlocuit extern')
-            os.replace(backup,source)
-        except (OSError,ValueError) as error:
-            raise RuntimeError(f'Restaurare blocată. Original salvat în {backup}') from error
-        raise
-    backup.unlink()
-    return Fix(source,'fixed-remux',source,source,final.detail)
-
-
 class FileProgress:
     def __init__(self,parent,done,total,path):
         self.parent,self.done,self.total,self.name=parent,done,total,Path(path).name
@@ -157,41 +122,24 @@ def fix_one(source,destination,state,ctx,*,expected=None):
     original=probe_thumbnail(source,ctx)
     if original.status=='available':return Fix(source,'already-visible',source,None,original.detail)
     if original.status!='not-returned':return Fix(source,'uncertain-shell',source,None,original.detail)
-    ext=source.suffix.lower().lstrip('.')
-    if ext not in FORMATS or source.stat().st_nlink!=1 or not before[2]:
-        return Fix(source,'unfixed',source,None,'Format neacceptat, legături multiple sau fișier gol')
-    if ext=='mp4' and '8004b200' in original.detail.lower() and os.name=='nt':
-        from .mp4_shell import registered
-        if registered() is None:
-            return Fix(source,'missing-handler',source,None,'Folosește butonul Activează miniaturile MP4 în Windows')
-    args=['-map','0','-map_metadata','0','-map_chapters','0','-c','copy']
-    if ext in ('mp4','mov'):args+=['-movflags','+faststart']
-    with tempfile.TemporaryDirectory(prefix='.mt-thumbnail-',dir=source.parent) as temp:
-        stage=Path(temp)/source.name
-        try:
-            ctx.progress(15,100,'reconstruiesc fără recodare',force=True)
-            ffmpeg(['-xerror','-i',source,*args,stage],ctx,guard=disk_guard(source.parent))
-            verified=identity(stage)
-            ctx.progress(30,100,'verific miniatura copiei',force=True)
-            candidate=probe_thumbnail(stage,ctx)
-            if candidate.status!='available':return Fix(source,'unfixed',source,None,candidate.detail)
-            ctx.progress(40,100,'verific integral originalul și rezultatul',force=True)
-            check=diagnose(source,ctx)
-            if check.status!='healthy':return Fix(source,'uncertain-media',source,None,check.detail)
-            ctx.progress(60,100,'verific decodarea rezultatului',force=True)
-            verified_video(stage,ctx,check.meta,copied=True)
-            ctx.progress(80,100,'compar fluxurile',force=True)
-            if stream_summary(source,ctx)!=stream_summary(stage,ctx) or stream_hashes(source,ctx)!=stream_hashes(stage,ctx):
-                raise MediaError('Fluxurile diferă')
-            ctx.progress(95,100,'confirm miniatura finală',force=True)
-            return replace_checked(source,stage,before,verified,ctx)
-        except (OSError,ValueError,MediaError) as error:
-            return Fix(source,'unfixed',source,None,str(error)[:500])
+    if os.name=='nt' and before[2]:
+        import ctypes
+        ctx.progress(50,100,'cer reîmprospătarea în Explorer',force=True)
+        # SHCNE_UPDATEITEM, SHCNF_PATHW. No write handle to the video.
+        ctypes.windll.shell32.SHChangeNotify(0x2000,5,ctypes.c_wchar_p(str(source)),None)
+        ctx.progress(75,100,'verific din nou miniatura',force=True)
+        refreshed=probe_thumbnail(source,ctx)
+        if identity(source)!=before:raise MediaError('Sursă schimbată extern')
+        if refreshed.status=='available':return Fix(source,'refreshed',source,None,refreshed.detail)
+        original=refreshed
+    return Fix(source,'unfixed',source,None,original.detail)
 
 
 def fix_thumbnails(source,destination,state,ctx):
     source=Path(source).absolute();state=direct_directory(state)
     if not source.is_file() and not source.is_dir():raise ValueError('Sursă invalidă')
+    from .mp4_shell import configure_all
+    associations=configure_all(ctx)
     fd,report=tempfile.mkstemp(prefix='thumbnails-',suffix='.csv',dir=state)
     counts={}
     with os.fdopen(fd,'w',encoding='utf-8-sig',newline='') as stream:
@@ -212,6 +160,6 @@ def fix_thumbnails(source,destination,state,ctx):
             with Catalog(state) as index:
                 total=index.scan(source,ctx,False,'video')
                 for i,row in enumerate(index.rows('video'),1):one(row[1],i-1,total,row[2:4])
-    labels={'missing-handler':'MP4 fără asociere Windows · apasă Activează miniaturile MP4','fixed-remux':'Reparate pe loc','already-visible':'Deja vizibile','unfixed':'Nereparate',
-            'uncertain-media':'Integritate neconfirmată','uncertain-shell':'Windows indisponibil','error':'Erori'}
-    return '; '.join(f'{labels.get(k,k)}: {v}' for k,v in sorted(counts.items()))+f'. Raport: {report}'
+    labels={'refreshed':'Reafișate','already-visible':'Deja vizibile','unfixed':'Fără miniatură',
+            'uncertain-shell':'Windows indisponibil','error':'Erori'}
+    return ' · '.join(f'{labels.get(k,k)}: {v}' for k,v in sorted(counts.items()))+f'. Raport: {report} · {associations}'

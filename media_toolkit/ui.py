@@ -1064,18 +1064,18 @@ class App(tk.Tk):
             option('recovery','Decodare',('Strictă','Recuperare tolerantă'),'Strictă')
             ttk.Checkbutton(form,text='Permite depășirea estimării, păstrează rezerva de disc',variable=allow_estimate).pack(anchor='w')
         elif name=='Thumbnail Fixer':
-            from .mp4_shell import configure
-            def setup_mp4(undo=False):
-                self.submit('Explorer MP4',lambda ctx:configure(ctx,undo))
-            ttk.Label(form,text='Dacă lipsesc miniaturile MP4, încearcă întâi configurarea Explorer. Se aplică doar contului curent, fără a modifica videoclipurile sau playerul. Testul nereușit retrage asocierea.',wraplength=680).pack(anchor='w',pady=6)
+            from .mp4_shell import configure_all
+            def setup_video(undo=False):
+                self.submit('Explorer video',lambda ctx:configure_all(ctx,undo))
+            ttk.Label(form,text='Verifică 22 de extensii video. Completează numai asocierile lipsă din contul curent și verifică fiecare modificare pe un clip de test. Playerul implicit rămâne același.',wraplength=680).pack(anchor='w',pady=6)
             buttons=ttk.Frame(form)
             buttons.pack(anchor='w')
-            ttk.Button(buttons,text='Activează miniaturile MP4 în Windows',command=setup_mp4).pack(side='left')
-            ttk.Button(buttons,text='Retrage asocierea MediaToolkit',command=lambda:setup_mp4(True)).pack(side='left',padx=8)
+            ttk.Button(buttons,text='Verifică și repară toate asocierile video',command=setup_video).pack(side='left')
+            ttk.Button(buttons,text='Retrage toate asocierile MediaToolkit',command=lambda:setup_video(True)).pack(side='left',padx=8)
         elif name=='Video Repair':
             reference=tk.StringVar();self.path_field('Clip de referință Untrunc · model sau folder (aceeași cameră/setări)',reference,allow_folder=True,parent=form)
             ttk.Checkbutton(form,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal și audio. Copierea strictă oprește fișierul dacă subtitrările sunt incompatibile. Alte fluxuri auxiliare rămân în original, ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Păstrează formatul și numele. Înlocuiește clipul numai după confirmarea miniaturii Windows și verificarea integrală a fluxurilor. Fără recodare. Dacă verificarea finală eșuează, restaurează originalul.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc dacă este inclus în pachet sau instalat local și există un clip de referință compatibil. Audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal și audio. Copierea strictă oprește fișierul dacă subtitrările sunt incompatibile. Alte fluxuri auxiliare rămân în original, ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Pornește verifică automat asocierile, apoi solicită reafișarea miniaturilor pentru sursa aleasă. Clipurile rămân neschimbate. Rezultatele sunt salvate într-un raport CSV.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc dacă este inclus în pachet sau instalat local și există un clip de referință compatibil. Audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
         ttk.Label(form,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}
