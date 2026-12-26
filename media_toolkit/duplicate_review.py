@@ -114,9 +114,11 @@ def preview_pair(plan,state,row,seconds,ctx):
                            (row[0],)).fetchone()
         if current!=tuple(row):raise ValueError('Pereche schimbată; reîncarcă pagina')
         result=[]
-        for original in current[1:3]:
+        shift=re.fullmatch(r'manual:fragment:decalaj ([+-]\d{1,8}\.\d)s',current[4] or '')
+        offset=float(shift[1]) if shift else 0.
+        for original,delta in zip(current[1:3],(max(0.,-offset),max(0.,offset))):
             ctx.check()
-            try:result.append(_media(db,info,original,ctx,seconds))
+            try:result.append(_media(db,info,original,ctx,seconds+delta))
             except Cancelled:raise
             except (OSError,ValueError,TypeError,MediaError) as e:
                 result.append({'path':original,'position':0.,'image':None,'error':str(e)[:300]})

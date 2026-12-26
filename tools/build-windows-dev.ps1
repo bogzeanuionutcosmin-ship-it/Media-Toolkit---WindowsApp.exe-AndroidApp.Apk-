@@ -5,7 +5,11 @@ param(
     [string]$FFmpegBin = '',
     [string]$UntruncBin = '',
     [string]$UntruncSource = '',
-    [string]$UntruncLicense = ''
+    [string]$UntruncLicense = '',
+    [switch]$NativeThumbnails,
+    [string]$OwnerRelease = '',
+    [string]$DesktopDirectory = '',
+    [string]$PreviousTarget = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -14,6 +18,20 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Push-Location $root
 $savedPath = $env:PATH
 try {
+    # Resolve before the isolated runtime checks remove Python from PATH.
+    $Python = (Get-Command $Python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $dist = Join-Path $root 'dist'
+    if ($OwnerRelease) {
+        if ($env:CI -or $SkipSourceTests -or !$UntruncBin) {
+            throw 'Private promotion requires a local build with tests and pinned Untrunc.'
+        }
+        $NativeThumbnails = $true
+        $dist = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OwnerRelease)
+        if (Test-Path -LiteralPath $dist) { throw 'Choose a new private version directory.' }
+    }
+    if ($NativeThumbnails -and (!$FFmpegBin -or $env:VSCMD_ARG_TGT_ARCH -ne 'x64')) {
+        throw 'Native thumbnails require -FFmpegBin and an x64 Visual Studio Native Tools prompt.'
+    }
     & $Python -c "import sys; assert sys.version_info[:2] == (3,12), 'Python 3.12 required'"
     if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 indisponibil.' }
     $pyInstallerVersion = (& $Python -c "from importlib.metadata import version; print(version('pyinstaller'))").Trim()
@@ -24,10 +42,11 @@ try {
     }
     & $Python -m compileall -q media_toolkit tests launch.py
     if ($LASTEXITCODE -ne 0) { throw 'Compilarea sursei a esuat.' }
-    & $Python -m PyInstaller --noconfirm --clean --windowed --onedir --name MediaToolkit launch.py
+    if ($OwnerRelease) { New-Item -ItemType Directory -Path $dist -ErrorAction Stop | Out-Null }
+    & $Python -m PyInstaller --noconfirm --clean --windowed --onedir --distpath $dist --name MediaToolkit launch.py
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller a esuat.' }
 
-    $bundle = (Resolve-Path 'dist/MediaToolkit').Path
+    $bundle = (Resolve-Path -LiteralPath (Join-Path $dist 'MediaToolkit')).Path
     $exe = Join-Path $bundle 'MediaToolkit.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'EXE lipseste.' }
     Copy-Item -LiteralPath 'docs/WINDOWS_PORTABLE.md' -Destination (Join-Path $bundle 'README-WINDOWS.md')
@@ -127,6 +146,37 @@ try {
         Write-Host 'Real Untrunc synthetic missing-moov repair PASS; both inputs remained unchanged.'
     }
 
+    # Keep compiler intermediates out of the signed-off inventory and the FFmpeg evidence.
+    if ($NativeThumbnails) {
+        $compileDir = Join-Path $root ('build/thumbnail-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $compileDir -ErrorAction Stop | Out-Null
+        $runtimePath = $env:PATH
+        Push-Location -LiteralPath $compileDir
+        try {
+            $env:PATH = $savedPath
+            & (Join-Path $PSScriptRoot 'build-thumbnail.cmd')
+            if ($LASTEXITCODE -ne 0) { throw 'Native thumbnail compilation failed.' }
+            $dll = Join-Path $compileDir 'MediaThumbnail.dll'
+            $target = Join-Path $localTools 'MediaThumbnail.dll'
+            [IO.File]::Copy($dll, $target, $false)
+            if ((Get-FileHash -LiteralPath $dll).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+                throw 'Native thumbnail DLL copy mismatch.'
+            }
+        } finally {
+            Pop-Location
+            $env:PATH = $runtimePath
+        }
+        $samples = foreach ($extension in @('f4v','mxf','rm','rmvb')) {
+            $sample = Join-Path $compileDir ('sample.' + $extension)
+            $codec = @{f4v='libx264';mxf='mpeg2video';rm='rv10';rmvb='rv10'}[$extension]
+            $format = if ($extension -eq 'rmvb') { 'rm' } else { $extension }
+            & (Join-Path $localTools 'ffmpeg.exe') -v error -nostdin -n -f lavfi -i 'testsrc2=size=720x576:rate=25' -t 1 -c:v $codec -threads 2 -f $format $sample
+            if ($LASTEXITCODE -ne 0) { throw "Cannot create thumbnail fixture $extension" }
+            $sample
+        }
+        & $Python -E tools/check_thumbnail_provider.py $target @samples
+        if ($LASTEXITCODE -ne 0) { throw 'Native thumbnail smoke failed.' }
+    }
     # Execute the actual frozen app, not the source interpreter.
     $report = Join-Path ([System.IO.Path]::GetTempPath()) ('media-toolkit-frozen-' + [Guid]::NewGuid().ToString('N') + '.json')
     try {
@@ -217,6 +267,9 @@ try {
         & $Python tools/runtime_provenance.py $runtime
         if ($LASTEXITCODE -ne 0) { throw 'CI evidence failed' }
         & (Join-Path $bundle 'prepare-private.ps1') -FFmpegBin $runtime -Provenance (Join-Path $runtime 'runtime-provenance.json') -OutputFolder (Join-Path $work 'Private build')
+    }
+    if ($OwnerRelease) {
+        & (Join-Path $PSScriptRoot 'promote-windows.ps1') -Bundle $bundle -Python $Python -DesktopDirectory $DesktopDirectory -PreviousTarget $PreviousTarget
     }
     Write-Host ('Development bundle (not release): ' + $bundle)
 } finally { $env:PATH = $savedPath; Pop-Location }

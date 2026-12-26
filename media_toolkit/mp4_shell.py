@@ -162,20 +162,22 @@ def make_sample(sample,ctx):
 
 
 class FormatProgress:
-    def __init__(self,parent,index,ext):
+    def __init__(self,parent,index,ext,count):
         self.parent,self.index,self.ext=parent,index,ext
+        self.count=count
 
     def __getattr__(self,key):return getattr(self.parent,key)
 
     def progress(self,done,total,message,force=False):
-        self.parent.progress(self.index,len(VIDEO),self.ext+' · '+message,force=True)
+        self.parent.progress(self.index,self.count,self.ext+' · '+message,force=True)
 
 
 def configure_all(ctx,undo=False,special_only=False):
     groups={}
-    for i,ext in enumerate(sorted(VIDEO)):
-        if special_only and ext not in SPECIAL:continue
-        ctx.progress(i,len(VIDEO),'Explorer · '+ext,force=True)
+    selected=sorted(SPECIAL if special_only else VIDEO)
+    count=len(selected)
+    for i,ext in enumerate(selected):
+        ctx.progress(i,count,'Explorer · '+ext,force=True)
         try:
             if undo:
                 if not owned(ext):continue
@@ -184,12 +186,12 @@ def configure_all(ctx,undo=False,special_only=False):
             elif registered(ext) is not None:
                 label='Existente'
             else:
-                result=configure(FormatProgress(ctx,i,ext),ext=ext)
+                result=configure(FormatProgress(ctx,i,ext,count),ext=ext)
                 label='Funcționale deja' if 'deja' in result else 'Activate'
         except (ValueError,MediaError,OSError) as exc:
             label='Neconfirmate'
             if isinstance(exc,PermissionError):label='Acces refuzat'
         groups.setdefault(label,[]).append(ext)
     summary=' · '.join(f'{key} ({len(items)}) '+ ' '.join(items) for key,items in groups.items())
-    ctx.progress(len(VIDEO),len(VIDEO),summary,force=True)
+    ctx.progress(count,count,summary,force=True)
     return summary or 'Nicio asociere MediaToolkit de retras.'

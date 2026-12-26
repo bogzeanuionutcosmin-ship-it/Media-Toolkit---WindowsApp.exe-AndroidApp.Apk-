@@ -546,7 +546,10 @@ class App(tk.Tk):
         source=tk.StringVar(); recursive=tk.BooleanVar(value=False); depth=tk.StringVar(value='Medie')
         self.path_field('Folder sursă',source,True)
         ttk.Checkbutton(self.body,text='Include subfolderele (opțional)',variable=recursive).pack(anchor='w')
-        ttk.Label(self.body,text='Analiză completă: SHA-256, verificare vizuală cu oglindire, rotație și crop central, numerotare și mutare cu Undo. Perechile ambigue izolate merg în Duplicate posibile. Fișierele unice își păstrează numele. Funcție în validare; începe cu o copie de test.',wraplength=620).pack(anchor='w',pady=10)
+        hint=('Pentru durate diferite, alege Strict. Se caută și fragmente comune în primul minut. '
+              'Perechile găsite doar prin această verificare rămân pe loc.' if name=='Duplicate Video' else
+              'Fotografiile asemănătoare cu detalii diferite rămân pe loc. Pentru copii identice octet cu octet folosește căutarea exactă.')
+        ttk.Label(self.body,text=hint+' Consultă „Verifică perechile din plan” înainte de mutare.',wraplength=620).pack(anchor='w',pady=10)
         def begin():
             src=source.get().strip(); rec=recursive.get(); kind='video' if name=='Duplicate Video' else 'photo'
             if not src: messagebox.showwarning('Media Toolkit','Alege sursa.');return

@@ -14,6 +14,8 @@ import shutil
 import tempfile
 
 from .catalog import Catalog
+from .duplicate_checks import photo_pixels, check_photo, temporal_frames, overlap
+from functools import lru_cache
 from .media_health import structural_damage
 from .duplicates import letters, existing_number
 from .engine import ffmpeg, find_tool, probe, MediaError
@@ -318,6 +320,14 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
     db.commit()
     reps=db.execute("SELECT COUNT(*) FROM details WHERE id=rep AND status='ok'").fetchone()[0]
     weak=strong=0
+    @lru_cache(maxsize=32)
+    def decode_photo(filename,transform):
+        return photo_pixels(filename,transform,ctx)
+    @lru_cache(maxsize=8)
+    def timeline(filename,start):
+        return temporal_frames(filename,start,ctx)
+    if kind=='video' and level=='Strict':
+        db.execute('CREATE TEMP TABLE anchors(k INTEGER,item INTEGER,PRIMARY KEY(k,item)) WITHOUT ROWID')
     for done,(item,path,size,ident,content_hash) in enumerate(db.execute("""SELECT m.id,m.path,m.size,d.ident,m.digest FROM media m
           JOIN details d ON m.id=d.id WHERE d.id=d.rep AND d.status='ok' ORDER BY m.id"""),1):
         ctx.check()
@@ -357,11 +367,43 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
             candidates,saturated,recovered=retrieve_candidates(db,sig,transformed,ctx,
                 dense=reps>SMALL_COLLECTION_LIMIT,review_keys=review_keys,limit=candidate_limit(reps))
             if saturated:db.execute('UPDATE details SET saturated=1 WHERE id=?',(item,))
-            for candidate,hints in sorted(candidates.items()):
+            extra=set()
+            if kind=='video' and level=='Strict' and not saturated and duration>=2:
+                try:
+                    track=timeline(path,0)
+                    keys=sorted({(band<<16)+value for frame in track if frame
+                                 for band,value in bands(frame[1])[:2]})
+                    if keys:
+                        marks=','.join('?'*len(keys))
+                        extra={r[0] for r in db.execute(f'''SELECT item FROM anchors WHERE k IN ({marks})
+                            GROUP BY item HAVING COUNT(*)>=3 ORDER BY COUNT(*) DESC,item LIMIT 8''',keys)}
+                        db.executemany('INSERT INTO anchors VALUES(?,?)',((k,item) for k in keys))
+                except (OSError,ValueError,MediaError):
+                    ctx.check()
+            remaining=8
+            for candidate in sorted(set(candidates)|extra,key=lambda x:(x not in extra,x)):
+                hints=candidates.get(candidate,set())
                 ctx.check()
                 previous=[(t,int(h,16),m,sp,rgb) for t,h,m,sp,rgb in db.execute(
                     'SELECT t,h,mean,spread,rgb FROM frames WHERE item=? ORDER BY t',(candidate,))]
-                evidence=compare_candidate(sig,previous,transformed,hints,kind,level,ctx)
+                evidence=compare_candidate(sig,previous,transformed,hints,kind,level,ctx) if hints else None
+                if not recovered and (kind=='photo' and evidence or
+                        kind=='video' and remaining and not (evidence and evidence[0])):
+                    other,span=db.execute('SELECT path,duration FROM media JOIN details USING(id) WHERE id=?',(candidate,)).fetchone()
+                    if kind=='photo':
+                        if not evidence[0] or not check_photo(path,other,evidence[1],ctx,decode_photo):
+                            evidence=(0,'manual:photo:'+evidence[1])
+                    elif abs(span-duration)>.25 and min(span,duration)>=2:
+                        anchors=[(distance(a,b),a[0],b[0]) for a in sig for b in previous if distance(a,b)<=12]
+                        if anchors or candidate in extra:
+                            remaining-=1
+                            _,t,u=min(anchors,default=(0,0,0))
+                            try:
+                                shift=overlap(timeline(path,0 if candidate in extra or duration<=60 else max(0,int(t)-30)),
+                                              timeline(other,0 if candidate in extra or span<=60 else max(0,int(u)-30)),ctx)
+                                if shift is not None:evidence=(0,f'manual:fragment:decalaj {shift:+.1f}s')
+                            except (OSError,ValueError,MediaError):
+                                ctx.check()
                 if evidence:
                     if recovered:
                         # Even a strong visual match cannot overcome an
@@ -415,7 +457,7 @@ def plan_moves(index, plan, root, kind, ctx):
         db.executescript('''CREATE TEMP TABLE eligible AS SELECT family AS id FROM details
           GROUP BY family HAVING COUNT(*)=1 AND MAX(saturated)=0 AND MIN(status)='ok';
           CREATE UNIQUE INDEX eligible_id ON eligible(id);''')
-        for a,b in db.execute('''SELECT a,b FROM edges WHERE strong=0 AND a IN eligible AND b IN eligible
+        for a,b in db.execute('''SELECT a,b FROM edges WHERE strong=0 AND evidence NOT LIKE 'manual:%' AND a IN eligible AND b IN eligible
                 AND NOT EXISTS(SELECT 1 FROM edges x WHERE (x.a IN (edges.a,edges.b) OR x.b IN (edges.a,edges.b))
                   AND (x.a!=edges.a OR x.b!=edges.b))'''):
             ctx.check()
@@ -598,7 +640,8 @@ def report_plan(plan,name,apply=True):
     errors=plan.execute('SELECT COUNT(*) FROM scan_errors').fetchone()[0]
     cache_stats=dict(plan.execute("SELECT key,value FROM run WHERE key IN ('cache_hits','cache_misses')"))
     cache_note=f" Cache vizual: {cache_stats.get('cache_hits','0')} reutilizate, {cache_stats.get('cache_misses','0')} noi." if cache_stats else ''
-    return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; posibile: {counts.get('possible',0)}; probabile: {counts.get('probable',0)}; "
+    manual=plan.execute("SELECT COUNT(*) FROM candidates WHERE evidence LIKE 'manual:%'").fetchone()[0] if 'evidence' in {r[1] for r in plan.execute('PRAGMA table_info(candidates)')} else 0
+    return (('' if apply else 'Plan propus (fără mutări): ')+f"Exacte: {counts.get('exact',0)}; posibile: {counts.get('possible',0)}; probabile: {counts.get('probable',0)}; perechi de revizuit: {manual}; "
             f"{'redenumite' if apply else 'redenumiri propuse'}: {counts.get('unique',0)}; goale: {counts.get('empty',0)}; deteriorate: {counts.get('damaged',0)}; "
             f"nemodificate/neconfirmate: {held}; erori scanare: {errors}. Plan și rezultate: {name}." + cache_note + report_note)
 

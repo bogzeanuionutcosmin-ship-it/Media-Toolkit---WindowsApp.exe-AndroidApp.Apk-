@@ -32,6 +32,9 @@ def main(args=None):
         except Exception as e:
             if sys.stderr is not None:print(str(e),file=sys.stderr)
             return 2
+    if len(args)==2 and args[0]=='--thumbnail-worker':
+        from .shell_session import serve
+        return serve(args[1])
     if len(args)==3 and args[0]=='--thumbnail-probe':
         from .thumbnail import child_probe
         child_probe(args[1],args[2]);return 0

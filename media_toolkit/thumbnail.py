@@ -114,12 +114,13 @@ class FileProgress:
         self.parent.progress(self.done+1,self.total,self.name,force=True)
 
 
-def fix_one(source,destination,state,ctx,*,expected=None):
+def fix_one(source,destination,state,ctx,*,expected=None,session=None):
     source=Path(source).absolute()
     before=identity(source)
     if expected is not None and before[2:]!=list(expected):raise MediaError('Sursă schimbată după inventar')
     ctx.progress(5,100,'verific miniatura în Windows',force=True)
-    original=probe_thumbnail(source,ctx)
+    probe=session.probe if session else probe_thumbnail
+    original=probe(source,ctx)
     if original.status=='available':return Fix(source,'already-visible',source,None,original.detail)
     if original.status!='not-returned':return Fix(source,'uncertain-shell',source,None,original.detail)
     if os.name=='nt' and before[2]:
@@ -128,11 +129,14 @@ def fix_one(source,destination,state,ctx,*,expected=None):
         # SHCNE_UPDATEITEM, SHCNF_PATHW. No write handle to the video.
         ctypes.windll.shell32.SHChangeNotify(0x2000,5,ctypes.c_wchar_p(str(source)),None)
         ctx.progress(75,100,'verific din nou miniatura',force=True)
-        refreshed=probe_thumbnail(source,ctx)
+        refreshed=probe(source,ctx)
         if identity(source)!=before:raise MediaError('Sursă schimbată extern')
         if refreshed.status=='available':return Fix(source,'refreshed',source,None,refreshed.detail)
         original=refreshed
-    return Fix(source,'unfixed',source,None,original.detail)
+    from .thumbnail_diagnostics import explain_missing
+    hint=explain_missing(source) if original.status=='not-returned' else ''
+    return Fix(source,'unfixed' if original.status=='not-returned' else 'uncertain-shell',
+               source,None,' · '.join(filter(None,[original.detail,hint])))
 
 
 def fix_thumbnails(source,destination,state,ctx):
@@ -142,12 +146,13 @@ def fix_thumbnails(source,destination,state,ctx):
     associations=configure_all(ctx)
     fd,report=tempfile.mkstemp(prefix='thumbnails-',suffix='.csv',dir=state)
     counts={}
-    with os.fdopen(fd,'w',encoding='utf-8-sig',newline='') as stream:
+    from .shell_session import ShellSession
+    with os.fdopen(fd,'w',encoding='utf-8-sig',newline='') as stream, ShellSession() as session:
         writer=csv.writer(stream);writer.writerow(['sursă','stare','original','rezultat','detalii'])
         def one(path,done,total,expected=None):
             current=FileProgress(ctx,done,total,path)
             try:
-                result=fix_one(path,destination,state,current,expected=expected)
+                result=fix_one(path,destination,state,current,expected=expected,session=session)
                 counts[result.status]=counts.get(result.status,0)+1
                 writer.writerow([result.source,result.status,result.original,result.output or '',result.detail])
             except Cancelled:writer.writerow([path,'anulat','','','Verifică rezultatele și jurnalul']);stream.flush();raise

@@ -83,7 +83,7 @@ class Health(unittest.TestCase):
             with patch('media_toolkit.thumbnail.probe_thumbnail',side_effect=[
                     Thumbnail('not-returned','missing'),Thumbnail(status,'probe')]):
                 r=fix_one(self.clip,self.out,self.state,context())
-            self.assertEqual(r.status,'refreshed' if status=='available' else 'unfixed')
+            self.assertEqual(r.status,{'available':'refreshed','unavailable':'uncertain-shell','not-returned':'unfixed'}[status])
             self.assertIsNone(r.output)
             self.assertEqual(stat.st_ino,self.clip.stat().st_ino)
             self.assertEqual(stat.st_mtime_ns,self.clip.stat().st_mtime_ns)

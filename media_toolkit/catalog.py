@@ -1,5 +1,4 @@
 """Streaming filesystem enumeration and disk-backed catalog, isolated per job."""
-from contextlib import contextmanager
 from pathlib import Path
 import os
 import sqlite3
@@ -12,6 +11,8 @@ EXCLUDED = frozenset(s.casefold() for s in ('Duplicate exacte','Duplicate probab
 
 def entries(root: Path, recursive=False, on_error=lambda path, error: None, *, check=lambda: None):
     """No listdir, no traversal of links or junctions, bounded by directory depth."""
+    isjunction = getattr(os.path, 'isjunction', None)
+
     def walk(directory):
         check()
         try:
@@ -20,17 +21,22 @@ def entries(root: Path, recursive=False, on_error=lambda path, error: None, *, c
                     # Even skipped non-media entries must be cancellable.
                     check()
                     try:
-                        if entry.is_symlink() or (hasattr(os.path, 'isjunction') and os.path.isjunction(entry.path)):
+                        if entry.is_symlink():
                             continue
                         if entry.is_dir(follow_symlinks=False):
-                            if recursive and entry.name.casefold() not in EXCLUDED:
+                            if not recursive or entry.name.casefold() in EXCLUDED:
+                                continue
+                            # A junction check can require a separate path lookup on Windows.
+                            if not isjunction or not isjunction(entry.path):
                                 yield from walk(entry.path)
-                        elif entry.is_file(follow_symlinks=False):
+                            continue
+                        ext = Path(entry.name).suffix.lower()
+                        if ext not in VIDEO and ext not in PHOTO:
+                            continue
+                        if entry.is_file(follow_symlinks=False):
                             stat = entry.stat(follow_symlinks=False)
-                            ext = Path(entry.name).suffix.lower()
-                            if ext in VIDEO or ext in PHOTO:
-                                yield (str(Path(entry.path).absolute()), stat.st_size, stat.st_mtime_ns,
-                                       'video' if ext in VIDEO else 'photo', ext)
+                            yield (str(Path(entry.path).absolute()), stat.st_size, stat.st_mtime_ns,
+                                   'video' if ext in VIDEO else 'photo', ext)
                     except OSError as e:
                         on_error(entry.path, e)
         except OSError as e:
@@ -46,6 +52,8 @@ class Catalog:
         os.close(handle)
         self.path = Path(name)
         self.db = sqlite3.connect(name)
+        # Disposable enumeration only. Plans and the move journal are separate databases.
+        self.db.execute('PRAGMA synchronous=OFF')
         self.db.execute('PRAGMA cache_size=-8192')
         self.db.execute('PRAGMA temp_store=FILE')
         self.db.executescript('''CREATE TABLE media(id INTEGER PRIMARY KEY, path TEXT UNIQUE,
