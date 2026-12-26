@@ -1,0 +1,5 @@
+# MediaToolkit 68 — completare înainte de implementare
+
+- Foto. Păstrez copiile exacte după SHA-256. Pentru fotografii vizual similare verific separat detaliile pe imagini RGB mai mari decât amprenta de 27×27, inclusiv diferențe locale. Când nu pot confirma, marchez perechea numai pentru revizuire, fără gruparea sau mutarea ei ca duplicat. Verific imagini aproape identice cu modificări locale și copii recomprimate.
+- Video. Păstrez criteriile existente pentru gruparea automată. Caut și fragmente comune la un decalaj temporal constant în clipuri de durate diferite, cu mai multe cadre distincte și ordonate. Limitez munca suplimentară la candidați vizuali, fără comparații exhaustive între toate fișierele. Expun indiciile suplimentare doar pentru revizuire manuală. Testez decupaje, durate diferite și cadre statice.
+- Siguranță. Nu rulez mutări pe colecțiile personale. Testez cu date sintetice și documentez separat limitele și rezultatele.
