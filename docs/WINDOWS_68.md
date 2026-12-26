@@ -14,3 +14,7 @@ Versiunea privată 67 include modificări locale ulterioare documentației 62. �
 ## Criterii de acceptare
 
 Rulez testele unitare și de integrare relevante, suita Windows disponibilă și verificările pe executabil. Consemnez separat rezultatele măsurate, erorile și verificările manuale rămase. Nu public executabile, date personale, căi private sau fișiere media. Nicio schimbare a pragurilor de detecție a duplicatelor.
+
+## Ajustări după primele măsurători
+
+Pe discul de test am observat întârzieri la scrierea catalogului SQLite temporar. Testez dezactivarea sincronizării forțate exclusiv pentru acest catalog recreat la fiecare rulare și șters la ieșire. Păstrez sincronizarea planurilor persistente, istoricul Undo și validarea SHA-256 înaintea mutării. La revizuirea fragmentelor video, aplic decalajul estimat și în previzualizarea alăturată.
