@@ -8,6 +8,11 @@ from pathlib import Path
 
 @unittest.skipUnless(os.name=='nt','Native Windows UI smoke only')
 class WindowsUi(unittest.TestCase):
+    def tearDown(self):
+        # Release Tk reference cycles on the UI thread before starting another worker.
+        import gc
+        gc.collect()
+
     def test_blue_black_theme_and_home_modules(self):
         from media_toolkit import ui
         with tempfile.TemporaryDirectory() as tmp, patch.object(ui,'state_dir',return_value=Path(tmp)):
