@@ -16,4 +16,6 @@ Python 3.12, numpy 1.26.4 și opencv-python-headless 4.10.0.84. Variabila MT_MOD
 
 ### Verificare locală
 
+Inventarul Windows a fost verificat pe `G:\alte downloads`. Din 11.595 fișiere, 11.549 erau extensii video acceptate, iar 46 erau imagini sau extensii video neincluse. Am adăugat `.qt`, `.3gpp` și `.m1v` în catalogul video. Cele 40 de JPG, WEBP și PNG rămân intenționat pentru modul Duplicate Photo.
+
 51 de teste trecute pe Windows în test_adaptive70, test_video69, test_windows68, test_duplicate_review, test_duplicate_plan, test_catalog68, test_visual_cache și test_visual_transforms. Pe un clip de 180 s au fost regăsite două extrase de 6 s la 87 și 173 s, inclusiv în previzualizare. Cele două extrase au primit și o sugestie vizuală slabă între ele pe baza desenului comun al generatorului de test. Testul foto a verificat separarea unei copii binare, a unui cadru modificat și a unui negativ, precum și refuzul aplicării raportului. Modelele au rulat în executabil pe intrări sintetice. Precizia pe portrete reale nu a fost măsurată. Pachet privat cu 1.059 fișiere verificate, diagnostic, acceptanță, GUI și scurtătură validate. Pachetele 68 și 69 au fost retrase după verificarea manifestelor.

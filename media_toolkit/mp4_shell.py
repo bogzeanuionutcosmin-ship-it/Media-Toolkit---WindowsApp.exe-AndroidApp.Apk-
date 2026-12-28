@@ -142,14 +142,15 @@ def configure(ctx,undo=False,ext=".mp4"):
 
 
 PROFILES={
-    '.mp4':('mp4','libx264'),'.m4v':('mp4','libx264'),'.mov':('mov','libx264'),
+    '.mp4':('mp4','libx264'),'.m4v':('mp4','libx264'),'.mov':('mov','libx264'),'.qt':('mov','libx264'),
     '.mkv':('matroska','libx264'),'.3gp':('3gp','mpeg4'),'.avi':('avi','mpeg4'),
     '.webm':('webm','libvpx-vp9'),'.ogv':('ogg','libtheora'),
     '.wmv':('asf','wmv2'),'.asf':('asf','wmv2'),'.flv':('flv','flv'),
     '.f4v':('f4v','libx264'),'.vob':('vob','mpeg2video'),'.mxf':('mxf','mpeg2video'),
     '.rm':('rm','rv10'),'.rmvb':('rm','rv10'),
     **{ext:('mpegts','libx264') for ext in ('.mts','.m2ts','.ts')},
-    **{ext:('mpeg','mpeg2video') for ext in ('.mpg','.mpeg','.mpe')},
+    **{ext:('mpeg','mpeg2video') for ext in ('.mpg','.mpeg','.mpe','.m1v')},
+    '.3gpp':('3gp','mpeg4'),
 }
 
 

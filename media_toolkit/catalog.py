@@ -4,7 +4,7 @@ import os
 import sqlite3
 import tempfile
 
-VIDEO = frozenset('.mp4 .mkv .avi .mov .webm .m4v .mts .m2ts .ts .wmv .flv .3gp .mpg .mpeg .vob .ogv .asf .rm .rmvb .mxf .f4v .mpe'.split())
+VIDEO = frozenset('.mp4 .mkv .avi .mov .qt .webm .m4v .mts .m2ts .ts .wmv .flv .3gp .3gpp .mpg .mpeg .m1v .vob .ogv .asf .rm .rmvb .mxf .f4v .mpe'.split())
 PHOTO = frozenset('.jpg .jpeg .png .webp .gif .bmp .tiff .tif .heic .heif .avif .ico .dng .raw .cr2 .nef .arw .jxl'.split())
 EXCLUDED = frozenset(s.casefold() for s in ('Duplicate exacte','Duplicate probabile','Duplicate posibile','Corupte','Originale','Fixate','.media-toolkit-trash','Media Toolkit Results'))
 
