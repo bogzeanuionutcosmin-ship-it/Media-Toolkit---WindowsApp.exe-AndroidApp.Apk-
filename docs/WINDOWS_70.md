@@ -1,0 +1,5 @@
+# Windows 70 — plan înainte de implementare
+
+- În analiza Strict video păstrez primul minut și adaug ferestre distribuite în funcție de durată, inclusiv centrul și sfârșitul. Folosesc poziții absolute și verific din nou potrivirile la decalaj constant, inclusiv între clipuri la fel de lungi. Previzualizarea va porni la secvența comună. Limitez decodarea pentru clipuri foarte lungi și documentez intervalele neacoperite.
+- În Duplicate Foto separ căutarea exactă după SHA-256 de căutarea probabilă. Pentru a doua compar compoziția și culorile, detalii locale de peisaj și, opțional, chipuri asemănătoare cu modele locale OpenCV. Afișez motivul fiecărei propuneri. Fără identificare nominală, încărcări sau stocare persistentă a descriptorilor faciali. Păstrez toate fișierele pe loc în modul probabil, inclusiv la reluarea raportului.
+- Testez pe exemple controlate la mijloc și la final, pe fotografii asemănătoare și diferite, verific protecția originalelor și validez executabilul Windows local înainte de actualizarea scurtăturii.
