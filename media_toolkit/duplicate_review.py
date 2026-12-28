@@ -116,7 +116,9 @@ def preview_pair(plan,state,row,seconds,ctx):
         result=[]
         shift=re.fullmatch(r'manual:fragment:decalaj ([+-]\d{1,8}\.\d)s',current[4] or '')
         offset=float(shift[1]) if shift else 0.
-        for original,delta in zip(current[1:3],(max(0.,-offset),max(0.,offset))):
+        times=re.fullmatch(r'manual:fragment:(\d{1,9}\.\d)s / (\d{1,9}\.\d)s',current[4] or '')
+        starts=tuple(map(float,times.groups())) if times else (max(0.,-offset),max(0.,offset))
+        for original,delta in zip(current[1:3],starts):
             ctx.check()
             try:result.append(_media(db,info,original,ctx,seconds+delta))
             except Cancelled:raise

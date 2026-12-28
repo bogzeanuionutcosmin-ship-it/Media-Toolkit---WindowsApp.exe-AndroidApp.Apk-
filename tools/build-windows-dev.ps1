@@ -43,7 +43,7 @@ try {
     & $Python -m compileall -q media_toolkit tests launch.py
     if ($LASTEXITCODE -ne 0) { throw 'Compilarea sursei a esuat.' }
     if ($OwnerRelease) { New-Item -ItemType Directory -Path $dist -ErrorAction Stop | Out-Null }
-    & $Python -m PyInstaller --noconfirm --clean --windowed --onedir --distpath $dist --name MediaToolkit launch.py
+    & $Python -m PyInstaller --noconfirm --clean --windowed --onedir --distpath $dist --additional-hooks-dir tools/hooks --name MediaToolkit launch.py
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller a esuat.' }
 
     $bundle = (Resolve-Path -LiteralPath (Join-Path $dist 'MediaToolkit')).Path

@@ -546,9 +546,9 @@ class App(tk.Tk):
         source=tk.StringVar(); recursive=tk.BooleanVar(value=False); depth=tk.StringVar(value='Medie')
         self.path_field('Folder sursă',source,True)
         ttk.Checkbutton(self.body,text='Include subfolderele (opțional)',variable=recursive).pack(anchor='w')
-        hint=('Pentru durate diferite, alege Strict. Se caută și fragmente comune în primul minut. '
+        hint=('Strict caută fragmente la început, la mijloc, la final și în mai multe puncte la clipurile lungi. '
               'Perechile găsite doar prin această verificare rămân pe loc.' if name=='Duplicate Video' else
-              'Fotografiile asemănătoare cu detalii diferite rămân pe loc. Pentru copii identice octet cu octet folosește căutarea exactă.')
+              'Exacte compară fișierele octet cu octet. Probabile caută imagini din aceeași ședință sau cu peisaje similare și le lasă pe loc.')
         ttk.Label(self.body,text=hint+' Consultă „Verifică perechile din plan” înainte de mutare.',wraplength=620).pack(anchor='w',pady=10)
         def begin():
             src=source.get().strip(); rec=recursive.get(); kind='video' if name=='Duplicate Video' else 'photo'
@@ -560,6 +560,22 @@ class App(tk.Tk):
                        command=lambda:visual('Strict')).pack(anchor='w',pady=6)
             ttk.Label(self.body,text='Căutarea exactă compară doar fișiere identice și ignoră nivelul ales.').pack(anchor='w')
         ttk.Button(self.body,text='Caută duplicate exacte',command=begin).pack(anchor='w')
+        if name=='Duplicate Photo':
+            faces=tk.BooleanVar(value=True)
+            ttk.Checkbutton(self.body,text='Include chipuri asemănătoare · analiză locală, fără salvarea descriptorilor faciali',
+                            variable=faces).pack(anchor='w',pady=8)
+            def probable():
+                src=source.get().strip()
+                if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
+                rec=recursive.get();include=faces.get()
+                def search(ctx):
+                    from .photo_search import probable_photos
+                    return probable_photos(Path(src),self.state_dir,rec,ctx,include)
+                self.scan_job(name,src,search)
+            ttk.Button(self.body,text='Caută duplicate probabile (fără mutare)',command=probable).pack(anchor='w')
+            ttk.Label(self.body,text='Asemănarea unui chip nu confirmă identitatea. Verifică perechile înainte de a decide.',wraplength=620).pack(anchor='w',pady=6)
+            ttk.Button(self.body,text='Verifică perechile din plan',command=lambda:self.duplicate_review_screen(name)).pack(anchor='w')
+            return
         ttk.Combobox(self.body,textvariable=depth,state='readonly',values=('Rapid','Medie','Strict')).pack(anchor='w',pady=6)
         def full():
             src=source.get().strip();rec=recursive.get();level=depth.get();kind='video' if name=='Duplicate Video' else 'photo'

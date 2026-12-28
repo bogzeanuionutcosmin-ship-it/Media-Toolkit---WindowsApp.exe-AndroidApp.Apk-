@@ -14,7 +14,7 @@ import shutil
 import tempfile
 
 from .catalog import Catalog
-from .duplicate_checks import photo_pixels, check_photo, temporal_frames, overlap
+from .duplicate_checks import photo_pixels, check_photo, temporal_frames, overlap, windows
 from functools import lru_cache
 from .media_health import structural_damage
 from .duplicates import letters, existing_number
@@ -273,29 +273,32 @@ def finite(value):
         return 0
 
 
-def fragment_candidates(db,item,track,duration):
+def fragment_candidates(db,item,track,duration,locations=None):
     # Keep one time per band value so still shots cannot dominate voting.
     keys={}
     for pos,frame in enumerate(track):
         if frame:
             for band,value in bands(frame[1]):
                 if band in (0,1,5,6):
-                    keys.setdefault((band<<16)+value,pos)
+                    keys.setdefault((band<<16)+value,pos if locations is None else round(frame[0]*2))
     if not keys:return {}
     db.execute('DELETE FROM query_frames')
     db.executemany('INSERT INTO query_frames VALUES(?,?)',keys.items())
     # Drive indexed lookups from the bounded query, never scan all past clips.
     ranked=db.execute("""WITH votes AS (
         SELECT a.item AS id,q.pos-a.pos AS shift, COUNT(DISTINCT q.pos) AS n,
-               MAX(q.pos)-MIN(q.pos) AS span,COUNT(*) AS hits
+               MAX(q.pos)-MIN(q.pos) AS span,COUNT(*) AS hits,MIN(q.pos) AS t
         FROM query_frames q CROSS JOIN anchors a ON a.k=q.k
-        GROUP BY a.item,shift)
-        SELECT v.id FROM votes v JOIN details d ON d.id=v.id
-        WHERE ABS(d.duration-?)>0.25
-        GROUP BY v.id HAVING SUM(hits)>=3
-        ORDER BY MAX(CASE WHEN span>=4 THEN n ELSE 0 END) DESC,
-                 MAX(n) DESC,SUM(hits) DESC,v.id LIMIT 8""",(duration,))
-    result={row[0]:rank for rank,row in enumerate(ranked)}
+        GROUP BY a.item,shift),
+        ranked AS (SELECT *,SUM(hits) OVER(PARTITION BY id) AS total,
+            ROW_NUMBER() OVER(PARTITION BY id ORDER BY (span>=4) DESC,n DESC,hits DESC,t) AS r
+            FROM votes)
+        SELECT id,t,shift FROM ranked WHERE r=1 AND total>=3
+        ORDER BY (span>=4) DESC,n DESC,total DESC,id LIMIT 8""")
+    result={}
+    for candidate,t,shift in ranked:
+        result[candidate]=len(result)
+        if locations is not None:locations[candidate]=(t/2,(t-shift)/2)
     db.executemany('INSERT INTO anchors VALUES(?,?,?)',((k,item,pos) for k,pos in keys.items()))
     return result
 
@@ -351,8 +354,8 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
     def decode_photo(filename,transform):
         return photo_pixels(filename,transform,ctx)
     @lru_cache(maxsize=8)
-    def timeline(filename,start):
-        return temporal_frames(filename,start,ctx)
+    def timeline(filename,start,length=60):
+        return temporal_frames(filename,start,ctx,length)
     if kind=='video' and level=='Strict':
         db.execute('CREATE TEMP TABLE anchors(k INTEGER,item INTEGER,pos INTEGER,PRIMARY KEY(k,item)) WITHOUT ROWID')
         db.execute('CREATE TEMP TABLE query_frames(k INTEGER PRIMARY KEY,pos INTEGER)')
@@ -395,11 +398,17 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
             candidates,saturated,recovered=retrieve_candidates(db,sig,transformed,ctx,
                 dense=reps>SMALL_COLLECTION_LIMIT,review_keys=review_keys,limit=candidate_limit(reps))
             if saturated:db.execute('UPDATE details SET saturated=1 WHERE id=?',(item,))
-            extra={}
+            extra={};locations={}
             if kind=='video' and level=='Strict' and not saturated and duration>=2:
                 try:
-                    track=timeline(path,0)
-                    extra=fragment_candidates(db,item,track,duration)
+                    track=[]
+                    ranges=list(windows(duration))
+                    for part,(start,length) in enumerate(ranges,1):
+                        ctx.check()
+                        ctx.progress(done-1,reps,f'{Path(path).name} · segment {part}/{len(ranges)} · {start}s')
+                        try:track.extend(timeline(path,start,length))
+                        except (OSError,ValueError,MediaError):ctx.check()
+                    extra=fragment_candidates(db,item,track,duration,locations)
                 except (OSError,ValueError,MediaError):
                     ctx.check()
             remaining=8
@@ -415,15 +424,22 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
                     if kind=='photo':
                         if not evidence[0] or not check_photo(path,other,evidence[1],ctx,decode_photo):
                             evidence=(0,'manual:photo:'+evidence[1])
-                    elif abs(span-duration)>.25 and min(span,duration)>=2:
+                    elif (candidate in extra or abs(span-duration)>.25) and min(span,duration)>=2:
                         anchors=[(distance(a,b),a[0],b[0]) for a in sig for b in previous if distance(a,b)<=12]
                         if anchors or candidate in extra:
                             remaining-=1
                             _,t,u=min(anchors,default=(0,0,0))
                             try:
-                                shift=overlap(timeline(path,0 if candidate in extra or duration<=60 else max(0,int(t)-30)),
-                                              timeline(other,0 if candidate in extra or span<=60 else max(0,int(u)-30)),ctx)
-                                if shift is not None:evidence=(0,f'manual:fragment:decalaj {shift:+.1f}s')
+                                def around(filename,point,seconds):
+                                    if candidate in extra:
+                                        start,length=min(windows(seconds),key=lambda w:abs(point-(w[0]+w[1]/2)) if w[0]<=point<w[0]+w[1] else float('inf'))
+                                        return timeline(filename,start,length)
+                                    return timeline(filename,0 if seconds<=60 else max(0,int(point)-30))
+                                t,u=locations.get(candidate,(t,u))
+                                match_at=overlap(around(path,t,duration),around(other,u,span),ctx,positions=True)
+                                if match_at:
+                                    right,left=match_at
+                                    evidence=(0,f'manual:fragment:{left:.1f}s / {right:.1f}s')
                             except (OSError,ValueError,MediaError):
                                 ctx.check()
                 if evidence:
@@ -455,9 +471,7 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
     build_families(db,ctx)
 
 
-def plan_moves(index, plan, root, kind, ctx):
-    db=index.db; prefix='Video' if kind=='video' else 'Foto'
-    number=existing_number(index,root,prefix,ctx)
+def init_plan(plan,root,kind):
     plan.executescript('''CREATE TABLE run(key TEXT PRIMARY KEY,value TEXT);
       CREATE TABLE moves(id INTEGER PRIMARY KEY,family INTEGER,src TEXT,dst TEXT,ident TEXT,
         category TEXT,status TEXT,error TEXT DEFAULT '',operation INTEGER,content_hash TEXT);
@@ -470,6 +484,12 @@ def plan_moves(index, plan, root, kind, ctx):
     plan.execute("INSERT INTO run VALUES('content_validation','sha256-v1')")
     plan.execute("INSERT INTO run VALUES('root',?)",(str(root),))
     plan.execute("INSERT INTO run VALUES('kind',?)",(kind,))
+
+
+def plan_moves(index, plan, root, kind, ctx):
+    db=index.db; prefix='Video' if kind=='video' else 'Foto'
+    number=existing_number(index,root,prefix,ctx)
+    init_plan(plan,root,kind)
     for row in db.execute('SELECT path,error FROM errors'):plan.execute('INSERT INTO scan_errors VALUES(?,?)',row)
     for row in db.execute('SELECT l.path,r.path,e.strong,e.evidence FROM edges e JOIN media l ON l.id=e.a JOIN media r ON r.id=e.b'):
         ctx.check();plan.execute('INSERT INTO candidates VALUES(?,?,?,?)',row)

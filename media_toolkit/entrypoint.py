@@ -4,6 +4,12 @@ import sys
 
 def main(args=None):
     args=list(sys.argv[1:] if args is None else args)
+    if args==['--check-photo-models']:
+        from .photo_search import Faces,np
+        models=Faces()
+        models.detector.detect(np.zeros((480,480,3),np.uint8))
+        vector=models.encoder.feature(np.zeros((112,112,3),np.uint8))
+        return 0 if vector.size==128 else 2
     if not args:
         if getattr(sys,'frozen',False):
             import os
