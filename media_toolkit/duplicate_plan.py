@@ -273,6 +273,33 @@ def finite(value):
         return 0
 
 
+def fragment_candidates(db,item,track,duration):
+    # Keep one time per band value so still shots cannot dominate voting.
+    keys={}
+    for pos,frame in enumerate(track):
+        if frame:
+            for band,value in bands(frame[1]):
+                if band in (0,1,5,6):
+                    keys.setdefault((band<<16)+value,pos)
+    if not keys:return {}
+    db.execute('DELETE FROM query_frames')
+    db.executemany('INSERT INTO query_frames VALUES(?,?)',keys.items())
+    # Drive indexed lookups from the bounded query, never scan all past clips.
+    ranked=db.execute("""WITH votes AS (
+        SELECT a.item AS id,q.pos-a.pos AS shift, COUNT(DISTINCT q.pos) AS n,
+               MAX(q.pos)-MIN(q.pos) AS span,COUNT(*) AS hits
+        FROM query_frames q CROSS JOIN anchors a ON a.k=q.k
+        GROUP BY a.item,shift)
+        SELECT v.id FROM votes v JOIN details d ON d.id=v.id
+        WHERE ABS(d.duration-?)>0.25
+        GROUP BY v.id HAVING SUM(hits)>=3
+        ORDER BY MAX(CASE WHEN span>=4 THEN n ELSE 0 END) DESC,
+                 MAX(n) DESC,SUM(hits) DESC,v.id LIMIT 8""",(duration,))
+    result={row[0]:rank for rank,row in enumerate(ranked)}
+    db.executemany('INSERT INTO anchors VALUES(?,?,?)',((k,item,pos) for k,pos in keys.items()))
+    return result
+
+
 def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=None):
     db=index.db
     db.executescript('''CREATE TABLE details(id INTEGER PRIMARY KEY, rep INTEGER, family INTEGER,
@@ -327,7 +354,8 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
     def timeline(filename,start):
         return temporal_frames(filename,start,ctx)
     if kind=='video' and level=='Strict':
-        db.execute('CREATE TEMP TABLE anchors(k INTEGER,item INTEGER,PRIMARY KEY(k,item)) WITHOUT ROWID')
+        db.execute('CREATE TEMP TABLE anchors(k INTEGER,item INTEGER,pos INTEGER,PRIMARY KEY(k,item)) WITHOUT ROWID')
+        db.execute('CREATE TEMP TABLE query_frames(k INTEGER PRIMARY KEY,pos INTEGER)')
     for done,(item,path,size,ident,content_hash) in enumerate(db.execute("""SELECT m.id,m.path,m.size,d.ident,m.digest FROM media m
           JOIN details d ON m.id=d.id WHERE d.id=d.rep AND d.status='ok' ORDER BY m.id"""),1):
         ctx.check()
@@ -367,21 +395,15 @@ def analyze_index(index, kind, level, ctx, total, cache=None, sampling_stats=Non
             candidates,saturated,recovered=retrieve_candidates(db,sig,transformed,ctx,
                 dense=reps>SMALL_COLLECTION_LIMIT,review_keys=review_keys,limit=candidate_limit(reps))
             if saturated:db.execute('UPDATE details SET saturated=1 WHERE id=?',(item,))
-            extra=set()
+            extra={}
             if kind=='video' and level=='Strict' and not saturated and duration>=2:
                 try:
                     track=timeline(path,0)
-                    keys=sorted({(band<<16)+value for frame in track if frame
-                                 for band,value in bands(frame[1])[:2]})
-                    if keys:
-                        marks=','.join('?'*len(keys))
-                        extra={r[0] for r in db.execute(f'''SELECT item FROM anchors WHERE k IN ({marks})
-                            GROUP BY item HAVING COUNT(*)>=3 ORDER BY COUNT(*) DESC,item LIMIT 8''',keys)}
-                        db.executemany('INSERT INTO anchors VALUES(?,?)',((k,item) for k in keys))
+                    extra=fragment_candidates(db,item,track,duration)
                 except (OSError,ValueError,MediaError):
                     ctx.check()
             remaining=8
-            for candidate in sorted(set(candidates)|extra,key=lambda x:(x not in extra,x)):
+            for candidate in sorted(set(candidates).union(extra),key=lambda x:(extra.get(x,8),x)):
                 hints=candidates.get(candidate,set())
                 ctx.check()
                 previous=[(t,int(h,16),m,sp,rgb) for t,h,m,sp,rgb in db.execute(

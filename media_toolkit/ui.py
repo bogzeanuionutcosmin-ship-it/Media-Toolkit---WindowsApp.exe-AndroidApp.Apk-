@@ -555,6 +555,10 @@ class App(tk.Tk):
             if not src: messagebox.showwarning('Media Toolkit','Alege sursa.');return
             if not messagebox.askyesno('Duplicate exacte','Mutați toate exemplarele grupurilor exacte? Unicele nu sunt modificate.'):return
             self.scan_job(name,src,lambda ctx:exact_duplicates(Path(src),self.state_dir,kind,rec,ctx))
+        if name=='Duplicate Video':
+            ttk.Button(self.body,text='Caută fragmente și durate diferite · Strict (fără mutare)',
+                       command=lambda:visual('Strict')).pack(anchor='w',pady=6)
+            ttk.Label(self.body,text='Căutarea exactă compară doar fișiere identice și ignoră nivelul ales.').pack(anchor='w')
         ttk.Button(self.body,text='Caută duplicate exacte',command=begin).pack(anchor='w')
         ttk.Combobox(self.body,textvariable=depth,state='readonly',values=('Rapid','Medie','Strict')).pack(anchor='w',pady=6)
         def full():
@@ -563,8 +567,8 @@ class App(tk.Tk):
             if not messagebox.askyesno('Analiză completă','Mut toate exemplarele exacte, probabile și perechile incerte izolate în foldere separate, inclusiv Duplicate posibile? Originalele sunt păstrate, iar mutările au Undo.'):return
             self.scan_job(name,src,lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx))
         ttk.Button(self.body,text='Analiză completă + mutare',command=full).pack(anchor='w',pady=4)
-        def visual():
-            src=source.get().strip();rec=recursive.get();level=depth.get();kind='video' if name=='Duplicate Video' else 'photo'
+        def visual(force_level=None):
+            src=source.get().strip();rec=recursive.get();level=force_level or depth.get();kind='video' if name=='Duplicate Video' else 'photo'
             if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
             self.scan_job(name,src,lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx,apply=False))
         ttk.Button(self.body,text='Raport complet (fără mutare)',command=visual).pack(anchor='w')
