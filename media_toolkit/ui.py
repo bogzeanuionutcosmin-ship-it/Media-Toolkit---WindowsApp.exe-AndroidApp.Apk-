@@ -1081,19 +1081,13 @@ class App(tk.Tk):
             ttk.Checkbutton(form,text='Permite depășirea estimării, păstrează rezerva de disc',variable=allow_estimate).pack(anchor='w')
         elif name=='Thumbnail Fixer':
             from .mp4_shell import configure_all
-            ttk.Label(form,text='Dacă Explorer nu confirmă miniatura, încerc și un JPEG separat în folderul local Miniaturi. Raportul CSV indică fișierul sursă.',wraplength=680).pack(anchor='w')
-            def open_previews():
-                import os
-                directory=self.state_dir/'Miniaturi'
-                if directory.is_dir():os.startfile(str(directory))
-                else:messagebox.showinfo(name,'Nu există încă miniaturi locale.')
-            ttk.Button(form,text='Deschide miniaturile locale',command=open_previews).pack(anchor='w')
+            ttk.Label(form,text='Miniaturi direct în Explorer. Dacă reîmprospătarea nu ajunge, încerc refacerea containerului fără recodarea fluxurilor. Pentru MP4 și M4V încerc și copertă internă.',wraplength=680).pack(anchor='w')
             def setup_video(undo=False):
                 self.submit('Explorer video',lambda ctx:configure_all(ctx,undo))
             ttk.Label(form,text='Verifică 25 de extensii video. Completează numai asocierile lipsă și reîncearcă extragerea miniaturilor lipsă. Playerul implicit rămâne același.',wraplength=680).pack(anchor='w',pady=6)
             ttk.Button(form,text='Activează miniaturi F4V, MXF, RM și RMVB',style='Primary.TButton',
                        command=lambda:self.submit('Explorer video',lambda ctx:configure_all(ctx,special_only=True))).pack(anchor='w',pady=6)
-            ttk.Label(form,text='Pentru aceste patru extensii, MediaToolkit folosește un furnizor Explorer cu FFmpeg. Păstrează aplicația în acest folder cât timp asocierea este activă. Clipurile sunt doar citite.',wraplength=680).pack(anchor='w',pady=5)
+            ttk.Label(form,text='Pentru aceste patru extensii, MediaToolkit folosește un furnizor Explorer cu FFmpeg. Păstrează aplicația în acest folder cât timp asocierea este activă.',wraplength=680).pack(anchor='w',pady=5)
             buttons=ttk.Frame(form)
             buttons.pack(anchor='w')
             ttk.Button(buttons,text='Verifică și repară toate asocierile video',command=setup_video).pack(side='left')
@@ -1101,7 +1095,7 @@ class App(tk.Tk):
         elif name=='Video Repair':
             reference=tk.StringVar();self.path_field('Clip de referință Untrunc · model sau folder (aceeași cameră/setări)',reference,allow_folder=True,parent=form)
             ttk.Checkbutton(form,text='Extrage cadre recuperabile dacă nu se obține video',variable=recover_frames).pack(anchor='w')
-        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal și audio. Copierea strictă oprește fișierul dacă subtitrările sunt incompatibile. Alte fluxuri auxiliare rămân în original, ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Pornește verifică automat asocierile, apoi solicită reafișarea miniaturilor pentru sursa aleasă. Clipurile rămân neschimbate. Rezultatele sunt salvate într-un raport CSV.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc dacă este inclus în pachet sau instalat local și există un clip de referință compatibil. Audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
+        limitations={'Video Converter':'Auto păstrează fluxurile compatibile; Copy nu recodează. Rezultatul este decodat integral pentru verificare înainte de mutarea originalului. Video principal și audio. Copierea strictă oprește fișierul dacă subtitrările sunt incompatibile. Alte fluxuri auxiliare rămân în original, ținta MiB este aproximativă.', 'Frame Extractor':'Extragere incrementală, rezoluție originală, estimare aproximativă și rezervă disc 128 MiB. Mod tolerant pentru corupte; rapoarte CSV/JSON, defectele structurale confirmate merg în Corupte cu Undo.', 'Thumbnail Fixer':'Pornește verifică automat asocierile, apoi solicită reafișarea miniaturilor pentru sursa aleasă. Înlocuiesc doar după verificarea integrală a fluxurilor și a miniaturii. La eșecul verificării finale restaurez originalul. Rezultatele sunt salvate într-un raport CSV.', 'Video Repair':'Diagnostic strict, remux/recodare tolerantă, apoi Untrunc dacă este inclus în pachet sau instalat local și există un clip de referință compatibil. Audio/cadre recuperabile. Originalele corupte confirmate sunt mutate recuperabil în Corupte; niciun rezultat nu garantează recuperarea integrală.'}
         ttk.Label(form,text=limitations.get(name,''),wraplength=620).pack(anchor='w',pady=8)
         def begin():
             a,b=source.get().strip(),dest.get().strip();opts={k:v.get().strip() for k,v in fields.items()}

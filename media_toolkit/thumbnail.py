@@ -157,27 +157,13 @@ def fix_one(source,destination,state,ctx,*,expected=None,session=None):
         original=refreshed
     from .thumbnail_diagnostics import explain_missing
     hint=explain_missing(source) if original.status=='not-returned' else ''
-    if state and before[2] and session:
-        from .engine import ffmpeg
-        from .files import direct_directory_identity
-        import hashlib
-        folder=Path(state)/'Miniaturi'
-        folder.mkdir(exist_ok=True)
-        direct_directory_identity(folder)
-        key=hashlib.sha256(str((str(source),before)).encode()).hexdigest()
-        target=folder/(key+'.jpg')
-        for at in ('1','0','5'):
-            ctx.progress(90,100,'încerc extragerea unui cadru la '+at+'s',force=True)
-            try:
-                data=ffmpeg(['-ss',at,'-i',source,'-map','0:V:0','-frames:v','1','-an',
-                    '-vf','scale=384:384:force_original_aspect_ratio=decrease','-c:v','mjpeg',
-                    '-threads','1','-f','image2pipe','-'],ctx,timeout=18)
-            except MediaError:continue
-            if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):continue
-            if identity(source)!=before:raise MediaError('Sursă schimbată extern')
-            if not target.exists():
-                with target.open('xb') as f:f.write(data)
-            return Fix(source,'local-preview',source,target,'Cadru JPEG local. Explorer nu a confirmat miniatura. '+hint)
+    if session and before[2] and original.status=='not-returned':
+        from .thumbnail_repair import repair
+        try:
+            detail=repair(source,before,ctx,session)
+            return Fix(source,'fixed',source,source,detail)
+        except (MediaError,OSError,ValueError) as error:
+            hint=' · '.join(filter(None,[hint,str(error)[:450]]))
     return Fix(source,'unfixed' if original.status=='not-returned' else 'uncertain-shell',
                source,None,' · '.join(filter(None,[original.detail,hint])))
 
@@ -209,5 +195,5 @@ def fix_thumbnails(source,destination,state,ctx):
                 total=index.scan(source,ctx,False,'video')
                 for i,row in enumerate(index.rows('video'),1):one(row[1],i-1,total,row[2:4])
     labels={'refreshed':'Reafișate','already-visible':'Deja vizibile','unfixed':'Fără miniatură',
-            'local-preview':'JPEG local, neconfirmat în Explorer','uncertain-shell':'Windows indisponibil','error':'Erori'}
+            'fixed':'Reparate pe loc','uncertain-shell':'Windows indisponibil','error':'Erori'}
     return ' · '.join(f'{labels.get(k,k)}: {v}' for k,v in sorted(counts.items()))+f'. Raport: {report} · {associations}'

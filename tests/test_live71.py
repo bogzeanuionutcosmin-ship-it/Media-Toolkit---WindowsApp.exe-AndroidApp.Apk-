@@ -41,8 +41,8 @@ class Live(unittest.TestCase):
         session=Mock()
         session.probe.return_value=Thumbnail('not-returned','missing')
         result=fix_one(path,None,self.state,self.ctx,session=session)
-        self.assertEqual(result.status,'local-preview')
-        self.assertTrue(result.output.read_bytes().startswith(b'\xff\xd8'))
+        self.assertEqual(result.status,'unfixed')
+        self.assertFalse(list(Path(self.state).parent.rglob('*.jpg')))
         self.assertEqual(path.read_bytes(),before)
 
     @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg')
