@@ -5,6 +5,57 @@ from media_toolkit.engine import ffmpeg
 from test_core import context
 
 class Live(unittest.TestCase):
+    def test_change_parallelism(self):
+        from threading import Lock
+        from unittest.mock import patch
+        from time import sleep
+        from media_toolkit.files import identity
+        limit=[1]
+        peak=[0]
+        lock=Lock()
+        running=set()
+        def watch(path):
+            with lock:
+                running.add(path)
+                peak[0]=max(peak[0],len(running))
+                if len(running)==4:limit[0]=1
+                elif peak[0]==1:limit[0]=4
+            sleep(.4)
+            with lock:running.discard(path)
+            return identity(path)
+        for i in range(10):(self.root/f'{i}.mp4').write_bytes(bytes([i]))
+        with patch('media_toolkit.live_scan.identity',side_effect=watch):
+            scan(self.root,self.state,'video','Exacte','Rapid',lambda:limit[0],self.ctx)
+        self.assertEqual(peak[0],4)
+        self.assertEqual(limit[0],1)
+        self.assertEqual(len(list(self.root.iterdir())),10)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg')
+    def test_local_thumbnail(self):
+        from unittest.mock import Mock
+        from media_toolkit.thumbnail import fix_one,Thumbnail
+        path=self.root/'test.mp4'
+        ffmpeg(['-f','lavfi','-i','testsrc2=size=128x96','-t','2','-c:v','libx264',path],self.ctx)
+        before=path.read_bytes()
+        self.state.mkdir()
+        session=Mock()
+        session.probe.return_value=Thumbnail('not-returned','missing')
+        result=fix_one(path,None,self.state,self.ctx,session=session)
+        self.assertEqual(result.status,'local-preview')
+        self.assertTrue(result.output.read_bytes().startswith(b'\xff\xd8'))
+        self.assertEqual(path.read_bytes(),before)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'),'ffmpeg')
+    def test_probable_photos(self):
+        from media_toolkit.photo_search import cv2,np
+        img=cv2.resize(np.random.default_rng(42).integers(0,255,(25,25,3),dtype=np.uint8),(420,420))
+        cv2.imwrite(str(self.root/'a.png'),img)
+        img[50:100,100:160]=0
+        cv2.imwrite(str(self.root/'b.png'),img)
+        before=sorted(p.read_bytes() for p in self.root.iterdir())
+        scan(self.root,self.state,'photo','Probabile','Mediu',lambda:2,self.ctx)
+        self.assertEqual(before,sorted(p.read_bytes() for p in (self.root/'Duplicate probabile').iterdir()))
+
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
