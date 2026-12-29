@@ -42,6 +42,7 @@ class Status:
     pending: int = 0
     elapsed: float = 0.0
     file_percent: int | None = None
+    file_rows: tuple = ()
 
 
 class Context:
@@ -87,6 +88,11 @@ class Context:
 
     def progress(self, done: int, total: int | None = None, message: str = '', force=False):
         self.check()
+        if getattr(self,'batch_file',None):
+            batch_done,batch_total,filename=self.batch_file
+            self.file_percent=min(99,int(100*done/total)) if total else None
+            message=f'{filename} · {message} · Rămase {batch_total-batch_done}'
+            done,total=batch_done,batch_total
         now = monotonic()
         if force or now - self._last >= .12:
             self._publish(done, total, message)
@@ -170,7 +176,8 @@ class Worker:
                     if total!=self._status.total or done<self._status.done:
                         self.phase_start=monotonic()
                     self._status = replace(self._status, done=done, total=total,
-                                           message=message, file_percent=getattr(ctx,"file_percent",None), elapsed=monotonic()-start)
+                                           message=message, file_rows=getattr(ctx,'file_rows',()),
+                                           file_percent=getattr(ctx,'file_percent',None), elapsed=monotonic()-start)
             try:
                 effective = runtime_profile(profile)
                 with background_worker():

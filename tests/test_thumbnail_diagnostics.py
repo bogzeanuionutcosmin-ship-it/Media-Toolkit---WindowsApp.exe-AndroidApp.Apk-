@@ -70,7 +70,7 @@ class FormatProgress(unittest.TestCase):
                 progress.progress(done, 2, 'test')
             return 'test'
 
-        for special, count in ((True, 4), (False, 22)):
+        for special, count in ((True, 4), (False, 25)):
             ctx = Mock()
             with patch.object(shell, 'registered', return_value=None), \
                  patch.object(shell, 'configure', side_effect=simulate):

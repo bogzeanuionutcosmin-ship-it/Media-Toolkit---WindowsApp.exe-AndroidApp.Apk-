@@ -23,7 +23,7 @@ class Thumbnail:
     detail:str
 
 
-def native_thumbnail(path):
+def native_thumbnail(path,force=False):
     if os.name!='nt':return Thumbnail('unavailable','Windows Shell este disponibil doar pe Windows')
     import ctypes as c
     from ctypes import wintypes as w
@@ -42,6 +42,28 @@ def native_thumbnail(path):
     if hr<0:return Thumbnail('unavailable',f'COM HRESULT {hr & 0xffffffff:08x}')
     factory=c.c_void_p();bitmap=c.c_void_p()
     try:
+        if force:
+            def guid(value):return GUID.from_buffer_copy(uuid.UUID(value).bytes_le)
+            item,cache,shared=c.c_void_p(),c.c_void_p(),c.c_void_p()
+            def method(obj,slot,restype,*args):
+                table=c.cast(obj,c.POINTER(c.POINTER(c.c_void_p))).contents
+                return c.WINFUNCTYPE(restype,c.c_void_p,*args)(table[slot])
+            try:
+                cls=guid('50ef4544-ac9f-4a8e-b21b-8a26180db13f')
+                iid_cache=guid('f676c15d-596a-4ce2-8234-33996f445db1')
+                iid_item=guid('43826d1e-e718-42ee-bc55-a1e261c37bfe')
+                hr=ole.CoCreateInstance(c.byref(cls),None,1,c.byref(iid_cache),c.byref(cache))
+                if hr>=0:
+                    hr=shell.SHCreateItemFromParsingName(str(Path(path).absolute()),None,c.byref(iid_item),c.byref(item))
+                if hr>=0:
+                    ptr=c.c_void_p
+                    get=method(cache,3,c.c_long,ptr,c.c_uint,c.c_uint,ptr,ptr,ptr)
+                    hr=get(cache,item,256,4,c.byref(shared),None,None)
+                if hr<0 or not shared.value:
+                    return Thumbnail('not-returned',f'Cache HRESULT {hr & 0xffffffff:08x}')
+            finally:
+                for obj in (shared,item,cache):
+                    if obj.value:method(obj,2,c.c_ulong)(obj)
         hr=shell.SHCreateItemFromParsingName(str(Path(path).absolute()),None,c.byref(iid),c.byref(factory))
         if hr<0 or not factory.value:return Thumbnail('unavailable',f'Shell item HRESULT {hr & 0xffffffff:08x}')
         table=c.cast(factory,c.POINTER(c.POINTER(c.c_void_p))).contents
@@ -129,12 +151,33 @@ def fix_one(source,destination,state,ctx,*,expected=None,session=None):
         # SHCNE_UPDATEITEM, SHCNF_PATHW. No write handle to the video.
         ctypes.windll.shell32.SHChangeNotify(0x2000,5,ctypes.c_wchar_p(str(source)),None)
         ctx.progress(75,100,'verific din nou miniatura',force=True)
-        refreshed=probe(source,ctx)
+        refreshed=session.probe(source,ctx,force=True) if session else probe(source,ctx)
         if identity(source)!=before:raise MediaError('Sursă schimbată extern')
         if refreshed.status=='available':return Fix(source,'refreshed',source,None,refreshed.detail)
         original=refreshed
     from .thumbnail_diagnostics import explain_missing
     hint=explain_missing(source) if original.status=='not-returned' else ''
+    if state and before[2] and session:
+        from .engine import ffmpeg
+        from .files import direct_directory_identity
+        import hashlib
+        folder=Path(state)/'Miniaturi'
+        folder.mkdir(exist_ok=True)
+        direct_directory_identity(folder)
+        key=hashlib.sha256(str((str(source),before)).encode()).hexdigest()
+        target=folder/(key+'.jpg')
+        for at in ('1','0','5'):
+            ctx.progress(90,100,'încerc extragerea unui cadru la '+at+'s',force=True)
+            try:
+                data=ffmpeg(['-ss',at,'-i',source,'-map','0:V:0','-frames:v','1','-an',
+                    '-vf','scale=384:384:force_original_aspect_ratio=decrease','-c:v','mjpeg',
+                    '-threads','1','-f','image2pipe','-'],ctx,timeout=18)
+            except MediaError:continue
+            if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9'):continue
+            if identity(source)!=before:raise MediaError('Sursă schimbată extern')
+            if not target.exists():
+                with target.open('xb') as f:f.write(data)
+            return Fix(source,'local-preview',source,target,'Cadru JPEG local. Explorer nu a confirmat miniatura. '+hint)
     return Fix(source,'unfixed' if original.status=='not-returned' else 'uncertain-shell',
                source,None,' · '.join(filter(None,[original.detail,hint])))
 
@@ -166,5 +209,5 @@ def fix_thumbnails(source,destination,state,ctx):
                 total=index.scan(source,ctx,False,'video')
                 for i,row in enumerate(index.rows('video'),1):one(row[1],i-1,total,row[2:4])
     labels={'refreshed':'Reafișate','already-visible':'Deja vizibile','unfixed':'Fără miniatură',
-            'uncertain-shell':'Windows indisponibil','error':'Erori'}
+            'local-preview':'JPEG local, neconfirmat în Explorer','uncertain-shell':'Windows indisponibil','error':'Erori'}
     return ' · '.join(f'{labels.get(k,k)}: {v}' for k,v in sorted(counts.items()))+f'. Raport: {report} · {associations}'

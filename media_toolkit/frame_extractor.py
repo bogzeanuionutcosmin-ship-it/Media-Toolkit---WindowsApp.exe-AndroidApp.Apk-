@@ -149,7 +149,9 @@ def decode(path,folder,fmt,interval,start,end,recovery,ctx,expected_count):
                         with progress.open('rb') as f:
                             f.seek(0,2);f.seek(max(0,f.tell()-4096));tail=f.read(4096)
                         nums=re.findall(rb'(?:^|\n)frame=(\d+)',tail)
-                        if nums:ctx.progress(int(nums[-1]),expected_count,'Extragere cadre pe disc (total estimat)')
+                        if nums:
+                            ctx.file_percent=min(99,int(nums[-1])*100//max(1,expected_count or 1))
+                            ctx.progress(int(nums[-1]),expected_count,'Extragere cadre pe disc (total estimat)')
                     except OSError:pass
                 sleep(.07)
             guard();return p.returncode
@@ -215,6 +217,7 @@ def frames(source,destination,image_format,interval,ctx,start=None,end=None,*,re
         total=index.scan(source,ctx,False,'video')
         for done,row in enumerate(index.rows('video'),1):
             ctx.check()
+            ctx.batch_file=(done-1,total,Path(row[1]).name)
             try:
                 r=extract(row[1],destination,image_format,interval,ctx,start,end,recovery,allow_estimate,row[2:4],state=state)
                 total_frames+=r.count
@@ -225,5 +228,7 @@ def frames(source,destination,image_format,interval,ctx,start=None,end=None,*,re
             except Cancelled:writer.writerow([row[1],'','','anulat','Vezi folderul de rezultate']);stream.flush();raise
             except (OSError,MediaError,ValueError,RuntimeError) as e:
                 failed+=1;writer.writerow([row[1],'','','eroare',str(e)[:1000]])
+            finally:ctx.batch_file=None
+            ctx.file_percent=100
             stream.flush();ctx.progress(done,total,f'Cadre {total_frames}; clipuri complete {success}; parțiale {partial}; erori {failed}')
     return f'{total_frames} cadre; complete {success}; parțiale/incerte {partial}; erori {failed}. Raport: {report}'

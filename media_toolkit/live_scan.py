@@ -1,0 +1,266 @@
+"""Parallel read-only preparation, serialized matching and journaled placement."""
+from concurrent.futures import ThreadPoolExecutor,wait,FIRST_COMPLETED
+from dataclasses import dataclass,replace
+from pathlib import Path
+from threading import local,Event
+import hashlib,math,tempfile,shutil
+from threading import Lock
+from .catalog import Catalog
+from .duplicates import existing_number,letters
+from .files import Journal,identity,direct_directory_identity
+from .engine import probe,ffmpeg,MediaError,run_tool
+from .jobs import Cancelled
+from .duplicate_checks import windows
+from .visual_transforms import sample
+
+
+@dataclass
+class Entry:
+    path:Path
+    before:list
+    key:str
+    rank:tuple
+    data:object=None
+    group:object=None
+
+
+move_lock=Lock()
+
+
+class Groups:
+    def __init__(self,index,root,state,kind,ctx):
+        self.root,self.state,self.ctx=root,state,ctx
+        self.prefix='Video' if kind=='video' else 'Foto'
+        self.number=existing_number(index,root,self.prefix,ctx)
+        self.moved=self.found=0
+
+    def pair(self,a,b,folder):
+        self.ctx.check()
+        if identity(a.path)!=a.before or identity(b.path)!=b.before:
+            raise ValueError('Exemplar schimbat')
+        if a.group:
+            group=a.group
+            best=group[0]
+            if identity(best.path)!=best.before:raise ValueError('Original schimbat')
+            base=best.path.with_name(best.path.stem[:-2])
+        else:
+            self.number+=1
+            base=self.root/folder/f'{self.prefix}{self.number}'
+            group=[]
+        with move_lock,Journal(self.state/'journal.sqlite3') as journal:
+            def place(entry,suffix):
+                dest=base.with_name(base.name+'_'+suffix+entry.path.suffix)
+                journal.move(entry.path,dest,self.ctx,expected=entry.before)
+                if entry.group is None:self.moved+=1
+                entry.path=dest
+                entry.before=identity(dest)
+                entry.group=group
+            if not group:
+                if b.rank>a.rank:a,b=b,a
+                place(a,'a')
+                group.append(a)
+            if b.rank>group[0].rank:
+                place(group[0],letters(len(group)))
+                place(b,'a')
+                group.insert(0,b)
+            else:
+                place(b,letters(len(group)))
+                group.append(b)
+            self.found+=1
+
+
+class Reader:
+    def __init__(self,ctx,stop):
+        self.ctx,self.stop=ctx,stop
+    @property
+    def profile(self):return replace(self.ctx.profile,threads=max(1,self.ctx.profile.threads//2))
+    def check(self):
+        if self.stop.is_set():raise Cancelled()
+        self.ctx.check()
+
+
+def film(path,duration,speed,total,ctx,update):
+    rate={'Rapid':1,'Mediu':2,'Lent':4}[speed]
+    parts=([(start,min(60,math.ceil(duration-start))) for start in range(0,math.ceil(duration),60)]
+           if total else list(windows(duration)))
+    stream=tempfile.TemporaryFile()
+    try:
+        # Fixed records keep RAM bounded even for hours of footage.
+        for n,(start,length) in enumerate(parts):
+            update(10+int(84*n/len(parts)),f'{start}s / {duration:.0f}s')
+            raw=ffmpeg(['-ss',str(start),'-i',path,'-map','0:V:0','-t',str(length),
+                '-vf',f'fps={rate},scale=27:27:flags=area,format=rgb24','-an','-threads','1',
+                '-f','rawvideo','-'],ctx,timeout=240)
+            if len(raw)<2187:raise MediaError('Segment nedecodat')
+            for i in range(len(raw)//2187):
+                ctx.check()
+                frame=sample(0,raw[i*2187:(i+1)*2187])
+                if frame:
+                    _,h,m,sp,rgb=frame
+                    colors=rgb[::81]+rgb[1::81]+rgb[2::81]
+                    stream.write((start*rate+i).to_bytes(8,'little')+h.to_bytes(16,'little')+bytes((m,sp))+colors)
+        stream.seek(0)
+        return stream
+    except BaseException:
+        stream.close()
+        raise
+
+
+def match_film(db,item,stream,speed,ctx):
+    rate={'Rapid':1,'Mediu':2,'Lent':4}[speed]
+    votes={}
+    match=None
+    while raw:=stream.read(107):
+        ctx.check()
+        pos=int.from_bytes(raw[:8],'little')
+        h=int.from_bytes(raw[8:24],'little')
+        keys=[(i<<24)|((h>>(i*32))&0xffffff) for i in range(4)]
+        for other,t,v in (() if match else db.execute('SELECT DISTINCT id,t,v FROM anchors WHERE k IN (?,?,?,?) AND id!=? LIMIT 128',(*keys,item))):
+            if (h^int.from_bytes(v[:16],'little')).bit_count()>8:continue
+            if sum(abs(x-y) for x,y in zip(raw[26:],v[18:]))>8*81:continue
+            key=(other,pos-t)
+            if len(votes)>100000 and key not in votes:continue
+            seen=votes.setdefault(key,[])
+            if all((h^prev).bit_count()>=8 for _,prev in seen):
+                seen.append((pos,h))
+                if len(seen)>=4 and pos-seen[0][0]>=3*rate:
+                    match=other
+                    break
+        db.executemany('INSERT INTO anchors VALUES(?,?,?,?)',((k,item,pos,raw[8:]) for k in keys))
+    return match
+
+
+def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
+    root=Path(root).absolute()
+    state=Path(state)
+    direct_directory_identity(root)
+    exact=mode=='Exacte'
+    photo=kind=='photo'
+    thread=local()
+    if photo and not exact:
+        from .photo_search import Faces,Vectors,cv2,scene,local_features,same_view,read_image
+        scenes,people=Vectors(),Vectors()
+    stop=Event()
+    reader=Reader(ctx,stop)
+    with Catalog(state) as index:
+        total=index.scan(root,ctx,recursive=getattr(ctx,'recursive_scan',False),kind=kind)
+        db=index.db
+        db.executescript('CREATE TABLE anchors(k INTEGER,id INTEGER,t INTEGER,v BLOB);CREATE INDEX lookup ON anchors(k);CREATE TABLE features(id INTEGER PRIMARY KEY,data BLOB);')
+        groups=Groups(index,root,state,kind,ctx)
+        sizes={r[0] for r in db.execute('SELECT size FROM media GROUP BY size HAVING COUNT(*)>1')}
+        entries={};hashes={};active={};pending={}
+        done=0
+        errors=db.execute('SELECT COUNT(*) FROM errors').fetchone()[0]
+        def prepare(row):
+            item,name,size,mtime,_,_=row
+            path=Path(name)
+            def update(percent,stage):active[item]=(percent,path.name+' · '+stage)
+            update(0,'verific')
+            before=identity(path)
+            if before[2:]!=[size,mtime] or not size:raise ValueError('Gol sau schimbat')
+            if exact and size not in sizes:return None
+            key=None
+            if size in sizes:
+                digest=hashlib.sha256()
+                with path.open('rb') as f:
+                    while block:=f.read(1024*1024):
+                        reader.check()
+                        digest.update(block)
+                        update(int((99 if exact else 9)*f.tell()/size),'SHA-256')
+                key=digest.hexdigest()
+            if exact:return Entry(path,before,key,(size,))
+            update(10,'metadate')
+            meta=probe(path,reader)
+            pixels=(meta['width'] or 0)*(meta['height'] or 0)
+            if photo:
+                update(30,'imagine')
+                img=read_image(path,reader)
+                update(60,'scenă și chipuri')
+                if not hasattr(thread,'orb'):
+                    thread.orb=cv2.ORB_create(nfeatures={'Rapid':160,'Mediu':300,'Lent':600}[speed])
+                    thread.model=Faces() if faces else None
+                data=(scene(img),local_features(thread.orb,img),thread.model.vectors(img,reader) if faces else [])
+                return Entry(path,before,key,(pixels,size),data)
+            duration=meta['duration']
+            if not duration and meta['fps'] and path.suffix.lower()=='.m1v':
+                frames=run_tool('ffprobe',['-v','error','-protocol_whitelist','file,pipe','-count_frames',
+                    '-select_streams','v:0','-show_entries','stream=nb_read_frames','-of','csv=p=0',path],reader,timeout=600)
+                duration=int(frames.strip())/meta['fps']
+            if not duration or not math.isfinite(duration) or duration<=0:raise ValueError('Durată necunoscută')
+            data=film(path,duration,speed,mode=='Totală',reader,update)
+            return Entry(path,before,key,(duration,pixels,meta['fps'] or 0,size/duration),data)
+
+        def accept(item,e):
+            if identity(e.path)!=e.before:raise ValueError('Sursă schimbată')
+            other=hashes.get(e.key)
+            folder='Duplicate exacte'
+            if other is None and not exact:
+                if shutil.disk_usage(state).free<512*1024*1024:raise RuntimeError('Spațiu insuficient pentru index')
+                if photo:
+                    folder='Duplicate probabile'
+                    vector,features,portraits=e.data
+                    for face in portraits:
+                        hits=people.nearest(face,.47,ctx)
+                        if hits:
+                            other=hits[0][1]
+                            break
+                    if other is None:
+                        for score,i in scenes.nearest(vector,.48,ctx):
+                            if score>=.89 or same_view(features,db.execute('SELECT data FROM features WHERE id=?',(i,)).fetchone()[0]):
+                                other=i
+                                break
+                    db.execute('INSERT INTO features VALUES(?,?)',(item,features))
+                    scenes.add(item,vector)
+                    for face in portraits:people.add(item,face)
+                else:
+                    folder='Duplicate posibile'
+                    other=match_film(db,item,e.data,speed,ctx)
+                db.commit()
+            entries[item]=e
+            if e.key:hashes.setdefault(e.key,item)
+            if other is not None:groups.pair(entries[other],e,folder)
+
+        def status(force=False):
+            rows=list(active.values())
+            ctx.file_rows=tuple(rows)
+            ctx.file_percent=rows[0][0] if rows else 100
+            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Active {len(rows)}',force=force)
+        rows=iter(index.rows(kind))
+        pool=ThreadPoolExecutor(max_workers=4)
+        try:
+            more=True
+            while more or pending:
+                ctx.check()
+                while more and len(pending)<max(1,min(4,limit())):
+                    row=next(rows,None)
+                    if row is None:more=False;break
+                    pending[pool.submit(prepare,row)]=row[0]
+                status()
+                if not pending:break
+                for future in wait(pending,timeout=.15,return_when=FIRST_COMPLETED).done:
+                    item=pending.pop(future)
+                    e=None
+                    try:
+                        e=future.result()
+                        if e:
+                            active[item]=(95,e.path.name+' · comparare')
+                            status()
+                            accept(item,e)
+                    except (MediaError,ValueError,OSError) as exc:
+                        errors+=1
+                        if isinstance(exc,OSError) and exc.errno==28:raise
+                    finally:
+                        if e:
+                            if hasattr(e.data,'close'):e.data.close()
+                            e.data=None
+                        active.pop(item,None)
+                    done+=1
+            status(True)
+            return f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Erori {errors}'
+        finally:
+            stop.set()
+            pool.shutdown(wait=True,cancel_futures=True)
+            for future in pending:
+                if not future.cancelled() and not future.exception():
+                    data=getattr(future.result(),'data',None)
+                    if hasattr(data,'close'):data.close()

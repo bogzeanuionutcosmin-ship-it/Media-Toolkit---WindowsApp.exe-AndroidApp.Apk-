@@ -235,7 +235,11 @@ class ConversionQueue:
                     ctx.check()
                     r=self.db.execute("SELECT * FROM items WHERE job=? AND status='pending' ORDER BY id LIMIT 1",(job_id,)).fetchone()
                     if not r:break
-                    self._convert(r,job,ctx,options);done+=1
+                    ctx.batch_file=(done,total,Path(r['path']).name)
+                    try:self._convert(r,job,ctx,options)
+                    finally:ctx.batch_file=None
+                    ctx.file_percent=100
+                    done+=1
                     ctx.progress(done,total,f'Conversii procesate: {done}/{total}')
                 counts=self._counts(job_id);detail='; '.join(f'{k}: {v}' for k,v in sorted(counts.items())) or 'Niciun fișier eligibil'
                 remaining=sum(counts.get(s,0) for s in ('pending',*OPEN))

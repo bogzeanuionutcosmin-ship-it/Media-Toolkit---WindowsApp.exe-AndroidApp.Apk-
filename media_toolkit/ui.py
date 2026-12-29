@@ -96,6 +96,14 @@ class App(tk.Tk):
         self.file_text.pack(side='left')
         self.file_bar=ttk.Progressbar(self.file_row,maximum=100,style='Accent.Horizontal.TProgressbar')
         self.file_bar.pack(side='left',fill='x',expand=True)
+        self.tracks=[]
+        for _ in range(4):
+            line=ttk.Frame(bottom,style='Bottom.TFrame')
+            label=ttk.Label(line,style='Detail.TLabel',width=55)
+            label.pack(side='left')
+            bar=ttk.Progressbar(line,maximum=100,style='Accent.Horizontal.TProgressbar')
+            bar.pack(side='left',fill='x',expand=True)
+            self.tracks.append((line,label,bar))
         self.progress=ttk.Progressbar(bottom,mode='determinate',style='Accent.Horizontal.TProgressbar'); self.progress.pack(fill='x',pady=(2,9))
         ttk.Button(bottom,text='Anulează',style='Secondary.TButton',command=lambda:self.worker.cancel_current()).pack(side='left')
         ttk.Button(bottom,text='Undo',style='Secondary.TButton',command=self.undo).pack(side='right')
@@ -543,59 +551,41 @@ class App(tk.Tk):
     def duplicate(self,name):
         self.clear(); ttk.Button(self.body,text='← Meniu',command=self.home).pack(anchor='w')
         ttk.Label(self.body,text=name,style='Title.TLabel').pack(anchor='w')
-        source=tk.StringVar(); recursive=tk.BooleanVar(value=False); depth=tk.StringVar(value='Medie')
+        source=tk.StringVar(); recursive=tk.BooleanVar(value=False)
         self.path_field('Folder sursă',source,True)
         ttk.Checkbutton(self.body,text='Include subfolderele (opțional)',variable=recursive).pack(anchor='w')
-        hint=('Strict caută fragmente la început, la mijloc, la final și în mai multe puncte la clipurile lungi. '
-              'Perechile găsite doar prin această verificare rămân pe loc.' if name=='Duplicate Video' else
-              'Exacte compară fișierele octet cu octet. Probabile caută imagini din aceeași ședință sau cu peisaje similare și le lasă pe loc.')
-        ttk.Label(self.body,text=hint+' Consultă „Verifică perechile din plan” înainte de mutare.',wraplength=620).pack(anchor='w',pady=10)
-        def begin():
-            src=source.get().strip(); rec=recursive.get(); kind='video' if name=='Duplicate Video' else 'photo'
-            if not src: messagebox.showwarning('Media Toolkit','Alege sursa.');return
-            if not messagebox.askyesno('Duplicate exacte','Mutați toate exemplarele grupurilor exacte? Unicele nu sunt modificate.'):return
-            self.scan_job(name,src,lambda ctx:exact_duplicates(Path(src),self.state_dir,kind,rec,ctx))
-        if name=='Duplicate Video':
-            ttk.Button(self.body,text='Caută fragmente și durate diferite · Strict (fără mutare)',
-                       command=lambda:visual('Strict')).pack(anchor='w',pady=6)
-            ttk.Label(self.body,text='Căutarea exactă compară doar fișiere identice și ignoră nivelul ales.').pack(anchor='w')
-        ttk.Button(self.body,text='Caută duplicate exacte',command=begin).pack(anchor='w')
-        if name=='Duplicate Photo':
-            faces=tk.BooleanVar(value=True)
-            ttk.Checkbutton(self.body,text='Include chipuri asemănătoare · analiză locală, fără salvarea descriptorilor faciali',
-                            variable=faces).pack(anchor='w',pady=8)
-            def probable():
-                src=source.get().strip()
-                if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
-                rec=recursive.get();include=faces.get()
-                def search(ctx):
-                    from .photo_search import probable_photos
-                    return probable_photos(Path(src),self.state_dir,rec,ctx,include)
-                self.scan_job(name,src,search)
-            ttk.Button(self.body,text='Caută duplicate probabile (fără mutare)',command=probable).pack(anchor='w')
-            ttk.Label(self.body,text='Asemănarea unui chip nu confirmă identitatea. Verifică perechile înainte de a decide.',wraplength=620).pack(anchor='w',pady=6)
-            ttk.Button(self.body,text='Verifică perechile din plan',command=lambda:self.duplicate_review_screen(name)).pack(anchor='w')
-            return
-        ttk.Combobox(self.body,textvariable=depth,state='readonly',values=('Rapid','Medie','Strict')).pack(anchor='w',pady=6)
-        def full():
-            src=source.get().strip();rec=recursive.get();level=depth.get();kind='video' if name=='Duplicate Video' else 'photo'
-            if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
-            if not messagebox.askyesno('Analiză completă','Mut toate exemplarele exacte, probabile și perechile incerte izolate în foldere separate, inclusiv Duplicate posibile? Originalele sunt păstrate, iar mutările au Undo.'):return
-            self.scan_job(name,src,lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx))
-        ttk.Button(self.body,text='Analiză completă + mutare',command=full).pack(anchor='w',pady=4)
-        def visual(force_level=None):
-            src=source.get().strip();rec=recursive.get();level=force_level or depth.get();kind='video' if name=='Duplicate Video' else 'photo'
-            if not src:messagebox.showwarning('Media Toolkit','Alege sursa.');return
-            self.scan_job(name,src,lambda ctx:full_duplicates(Path(src),self.state_dir,kind,level,rec,ctx,apply=False))
-        ttk.Button(self.body,text='Raport complet (fără mutare)',command=visual).pack(anchor='w')
-        def resume():
-            p=filedialog.askopenfilename(parent=self,initialdir=self.state_dir,title='Plan salvat Media Toolkit',
-                                         filetypes=[('Planuri SQLite','duplicate-plan-*.sqlite3')])
-            if not p:return
-            if not messagebox.askyesno('Aplică / reia planul','Aplică mutările din planul selectat? Identitățile și destinațiile sunt verificate din nou; conflictele rămân pe loc.'):return
-            self.submit('Duplicate · plan salvat',lambda ctx:resume_duplicate_plan(Path(p),self.state_dir,ctx))
-        ttk.Button(self.body,text='Aplică / reia plan salvat',command=resume).pack(anchor='w',pady=4)
-        ttk.Button(self.body,text='Verifică perechile din plan',command=lambda:self.duplicate_review_screen(name)).pack(anchor='w')
+        photo=name=='Duplicate Photo'
+        mode=tk.StringVar(value='Exacte' if photo else 'Parțială')
+        speed=tk.StringVar(value='Mediu')
+        faces=tk.BooleanVar(value=True)
+        if not hasattr(self,'limits'):self.limits={}
+        limit=self.limits.setdefault(name,[2])
+        parallel=tk.StringVar(value=str(limit[0]))
+        parallel.trace_add('write',lambda *_:limit.__setitem__(0,int(parallel.get())))
+        controls=ttk.Frame(self.body)
+        controls.pack(anchor='w',pady=8)
+        for column,(title,var,choices) in enumerate((
+            ('Analiză',mode,('Exacte','Probabile') if photo else ('Parțială','Totală','Exacte')),
+            ('Viteză',speed,('Rapid','Mediu','Lent')),
+            ('Fișiere simultan · live',parallel,('1','2','4')))):
+            ttk.Label(controls,text=title).grid(row=0,column=column,sticky='w')
+            ttk.Combobox(controls,textvariable=var,state='readonly',values=choices,width=20).grid(row=1,column=column,padx=(0,12))
+        if photo:
+            ttk.Checkbutton(self.body,text='Include chipuri similare la Probabile',variable=faces).pack(anchor='w')
+        ttk.Label(self.body,text=('Probabile include scene similare. Asemănarea unui chip nu confirmă identitatea.' if photo else
+            'Totală parcurge întreaga durată la 1, 2 sau 4 cadre/s. Varianta cea mai lungă primește _a, apoi decide calitatea.'),
+            wraplength=680).pack(anchor='w',pady=5)
+        ttk.Label(self.body,text='Start mută imediat toate exemplarele găsite în foldere separate. Fișierele unice rămân pe loc. Undo inversează câte o mutare.',wraplength=680).pack(anchor='w')
+        def start():
+            src=source.get().strip()
+            if not src:messagebox.showwarning(name,'Alege sursa.');return
+            selected,pace,rec,include=mode.get(),speed.get(),recursive.get(),faces.get()
+            def run(ctx):
+                from .live_scan import scan
+                ctx.recursive_scan=rec
+                return scan(Path(src),self.state_dir,'photo' if photo else 'video',selected,pace,lambda:limit[0],ctx,include)
+            self.scan_job(name,src,run)
+        ttk.Button(self.body,text='Start',style='Primary.TButton',command=start).pack(anchor='w',pady=8)
 
     def duplicate_review_screen(self,name='Duplicate Video'):
         self.clear();token=self.sort_token
@@ -1091,9 +1081,16 @@ class App(tk.Tk):
             ttk.Checkbutton(form,text='Permite depășirea estimării, păstrează rezerva de disc',variable=allow_estimate).pack(anchor='w')
         elif name=='Thumbnail Fixer':
             from .mp4_shell import configure_all
+            ttk.Label(form,text='Dacă Explorer nu confirmă miniatura, încerc și un JPEG separat în folderul local Miniaturi. Raportul CSV indică fișierul sursă.',wraplength=680).pack(anchor='w')
+            def open_previews():
+                import os
+                directory=self.state_dir/'Miniaturi'
+                if directory.is_dir():os.startfile(str(directory))
+                else:messagebox.showinfo(name,'Nu există încă miniaturi locale.')
+            ttk.Button(form,text='Deschide miniaturile locale',command=open_previews).pack(anchor='w')
             def setup_video(undo=False):
                 self.submit('Explorer video',lambda ctx:configure_all(ctx,undo))
-            ttk.Label(form,text='Verifică 22 de extensii video. Completează numai asocierile lipsă din contul curent și verifică fiecare modificare pe un clip de test. Playerul implicit rămâne același.',wraplength=680).pack(anchor='w',pady=6)
+            ttk.Label(form,text='Verifică 25 de extensii video. Completează numai asocierile lipsă și reîncearcă extragerea miniaturilor lipsă. Playerul implicit rămâne același.',wraplength=680).pack(anchor='w',pady=6)
             ttk.Button(form,text='Activează miniaturi F4V, MXF, RM și RMVB',style='Primary.TButton',
                        command=lambda:self.submit('Explorer video',lambda ctx:configure_all(ctx,special_only=True))).pack(anchor='w',pady=6)
             ttk.Label(form,text='Pentru aceste patru extensii, MediaToolkit folosește un furnizor Explorer cu FFmpeg. Păstrează aplicația în acest folder cât timp asocierea este activă. Clipurile sunt doar citite.',wraplength=680).pack(anchor='w',pady=5)
@@ -1452,11 +1449,29 @@ class App(tk.Tk):
         self.working.set(f'{s.title} · {state} · {count} · scurs {clock(elapsed)}{timing} · Coada {s.pending}')
         self.detail.set(s.message)
         self.progress.configure(maximum=max(s.total or 1,1),value=s.done if s.total else int(s.state=='completed'))
-        if s.file_percent is not None and (active or s.state=='completed'):
+        for i,(line,label,bar) in enumerate(self.tracks):
+            if active and i<len(s.file_rows):
+                pct,title=s.file_rows[i]
+                if not line.winfo_manager():line.pack(fill='x',before=self.progress,pady=1)
+                label.configure(text=f'{pct}% · '+(title if len(title)<47 else title[:19]+'…'+title[-26:]))
+                bar.configure(value=pct)
+            else:line.pack_forget()
+        if active and not s.file_rows and s.file_percent is None:
+            if not self.file_row.winfo_manager():self.file_row.pack(fill='x',before=self.progress,pady=3)
+            self.file_text.configure(text='Fișier · în lucru')
+            if str(self.file_bar['mode'])!='indeterminate':
+                self.file_bar.configure(mode='indeterminate')
+                self.file_bar.start(180)
+        elif not s.file_rows and s.file_percent is not None and (active or s.state=='completed'):
+            self.file_bar.stop()
+            self.file_bar.configure(mode='determinate')
             if not self.file_row.winfo_manager():self.file_row.pack(fill='x',before=self.progress,pady=3)
             self.file_text.configure(text=f'Fișier · etape {s.file_percent}%    /    Lot ↓')
             self.file_bar.configure(value=s.file_percent)
-        else:self.file_row.pack_forget()
+        else:
+            self.file_bar.stop()
+            self.file_bar.configure(mode='determinate')
+            self.file_row.pack_forget()
         self.metrics.configure(text=self.meter.text)
         self.after(150,self.poll)
         self.show_result()

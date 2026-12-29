@@ -133,7 +133,9 @@ def enhance_video(source,destination,options,ctx,*,preview=False,start=0.,state=
                 with (folder/'progress.txt').open('rb') as f:
                     f.seek(0,2);f.seek(max(0,f.tell()-4096));tail=f.read(4096)
                 times=re.findall(rb'(?:^|\n)out_time_us=(\d+)',tail)
-                if times:ctx.progress(min(1000,int(int(times[-1])/duration/1000)),1000,'Îmbunătățire video CPU')
+                if times:
+                    ctx.file_percent=min(99,int(int(times[-1])/duration/10000))
+                    ctx.progress(min(1000,int(int(times[-1])/duration/1000)),1000,'Îmbunătățire video CPU')
             except OSError:pass
         ffmpeg(args,ctx,guard=progress_guard)
         elapsed=monotonic()-started

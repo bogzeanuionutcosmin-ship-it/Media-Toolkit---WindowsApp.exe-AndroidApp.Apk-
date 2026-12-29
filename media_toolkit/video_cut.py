@@ -288,5 +288,11 @@ def auto_trim(source,destination,head,tail,ctx,state):
             with Catalog(state) as index:
                 total=index.scan(source,ctx,False,'video')
                 for i,row in enumerate(index.rows('video'),1):
-                    one(row[1],row[2:4]);ctx.progress(i,total,f'Rezultate {success}; erori {failed}')
+                    ctx.batch_file=(i-1,total,Path(row[1]).name)
+                    try:
+                        ctx.progress(0,None,'Indexare',force=True)
+                        one(row[1],row[2:4])
+                    finally:ctx.batch_file=None
+                    ctx.file_percent=100
+                    ctx.progress(i,total,f'Rezultate {success}; erori {failed}')
     return f'Tăiate: {success}; erori: {failed}; Raport: {name}'

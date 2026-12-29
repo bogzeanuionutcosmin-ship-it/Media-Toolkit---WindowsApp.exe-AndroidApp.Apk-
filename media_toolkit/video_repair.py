@@ -180,6 +180,13 @@ def repair(source,destination,state,ctx,recover_frames=True,reference=None):
         else:
             with Catalog(state) as index:
                 total=index.scan(source,ctx,False,'video')
-                for i,row in enumerate(index.rows('video'),1):one(row[1],source,row[2:4]);ctx.progress(i,total,str(counts))
+                for i,row in enumerate(index.rows('video'),1):
+                    ctx.batch_file=(i-1,total,Path(row[1]).name)
+                    try:
+                        ctx.progress(0,None,'Diagnostic',force=True)
+                        one(row[1],source,row[2:4])
+                    finally:ctx.batch_file=None
+                    ctx.file_percent=100
+                    ctx.progress(i,total,str(counts))
     summary='; '.join(f'{k}: {v}' for k,v in sorted(counts.items()))
     return f'{summary}. Raport {report}'+(f' | {last.detail}' if last and sum(counts.values())==1 else '')

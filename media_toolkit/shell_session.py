@@ -17,7 +17,8 @@ def serve(handle):
                 request = channel.recv_bytes(4096)
                 if not request:
                     break
-                result = native_thumbnail(request.decode('utf-8'))
+                force=request.startswith(b'\x00')
+                result = native_thumbnail(request[int(force):].decode('utf-8'),force)
                 data = [result.status, result.detail[:500]]
                 channel.send_bytes(json.dumps(data, ensure_ascii=False).encode('utf-8'))
             except (EOFError, OSError, ValueError):
@@ -64,9 +65,10 @@ class ShellSession:
                 self.process.wait()
             self.process = None
 
-    def probe(self, path, ctx, timeout=15):
+    def probe(self, path, ctx, timeout=15,force=False):
         ctx.check()
         data = os.path.abspath(path).encode('utf-8')
+        if force:data=b'\x00'+data
         if os.name!='nt' or len(data)>4096:
             return probe_thumbnail(path,ctx,timeout)
         try:

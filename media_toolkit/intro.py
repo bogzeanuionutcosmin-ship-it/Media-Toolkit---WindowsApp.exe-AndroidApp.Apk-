@@ -135,6 +135,8 @@ def scan_intros(root,state,ctx,window=30.,reference=None,ref_start=0.,ref_end=No
           PRIMARY KEY(pos,band,value,item)) WITHOUT ROWID;''')
         for done,row in enumerate(index.rows('video'),1):
             ctx.check();guard();item,path,size,mtime,*_=row;src=Path(path)
+            ctx.file_percent=0
+            ctx.progress(done-1,total,'Intro · '+src.name,force=True)
             before=None
             try:
                 before=identity(src)
@@ -142,6 +144,8 @@ def scan_intros(root,state,ctx,window=30.,reference=None,ref_start=0.,ref_end=No
                 if ref_path and src==ref_path:
                     db.execute('INSERT INTO items(id,path,identity,status,detail) VALUES(?,?,?,?,?)',(item,path,json.dumps(before),'no_match','Fișier model exclus'));db.commit();continue
                 payload,clip_duration=capture_prefix(src,ctx,window)
+                ctx.file_percent=65
+                ctx.progress(done-1,total,'Comparare intro · '+src.name)
                 if identity(src)!=before:raise MediaError('Sursă schimbată în timpul analizei')
                 seq=frames(payload)
                 db.execute('INSERT INTO items(id,path,identity,status) VALUES(?,?,?,?)',(item,path,json.dumps(before),'no_match'))
@@ -173,6 +177,7 @@ def scan_intros(root,state,ctx,window=30.,reference=None,ref_start=0.,ref_end=No
             except Cancelled:raise
             except (OSError,ValueError,RuntimeError,MediaError) as e:
                 db.execute('INSERT OR REPLACE INTO items(id,path,identity,status,detail) VALUES(?,?,?,?,?)',(item,path,json.dumps(before),'error',str(e)[:1000]))
+            ctx.file_percent=100
             db.commit();ctx.progress(done,total,'Analiză intro: raport fără modificări')
         if ref_path and identity(ref_path)!=ref_identity:raise MediaError('Modelul s-a schimbat; plan incomplet')
         # Multiple conflicting boundaries are held, even though no source media

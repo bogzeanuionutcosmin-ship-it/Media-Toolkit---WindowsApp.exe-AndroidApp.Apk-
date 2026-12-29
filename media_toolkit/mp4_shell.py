@@ -149,7 +149,8 @@ PROFILES={
     '.f4v':('f4v','libx264'),'.vob':('vob','mpeg2video'),'.mxf':('mxf','mpeg2video'),
     '.rm':('rm','rv10'),'.rmvb':('rm','rv10'),
     **{ext:('mpegts','libx264') for ext in ('.mts','.m2ts','.ts')},
-    **{ext:('mpeg','mpeg2video') for ext in ('.mpg','.mpeg','.mpe','.m1v')},
+    **{ext:('mpeg','mpeg2video') for ext in ('.mpg','.mpeg','.mpe')},
+    '.m1v':('mpeg1video','mpeg1video'),
     '.3gpp':('3gp','mpeg4'),
 }
 

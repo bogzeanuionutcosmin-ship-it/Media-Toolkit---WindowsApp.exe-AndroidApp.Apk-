@@ -24,8 +24,9 @@ class Video69(unittest.TestCase):
         self.assertEqual(result[10],0)
         self.assertEqual(len(result),8)
 
-    def test_review_action_forces_strict_without_moves(self):
+    def test_single_start(self):
         app=Mock()
+        app.limits={}
         app.state_dir=Path('state')
         app.scan_job.side_effect=lambda name,path,job:job('context')
         buttons={}
@@ -33,10 +34,10 @@ class Video69(unittest.TestCase):
                 patch('media_toolkit.ui.ttk') as widgets,patch('media_toolkit.ui.full_duplicates') as analyze:
             var.return_value.get.return_value='source'
             flag.return_value.get.return_value=False
-            def button(parent,text,command):
+            def button(parent,text,command,**kwargs):
                 buttons[text]=command
                 return Mock()
             widgets.Button.side_effect=button
             App.duplicate(app,'Duplicate Video')
-            next(fn for text,fn in buttons.items() if 'fragmente' in text)()
-            analyze.assert_called_once_with(Path('source'),app.state_dir,'video','Strict',False,'context',apply=False)
+            self.assertEqual(set(buttons),{'← Meniu','Start'})
+            self.assertFalse(analyze.called)
