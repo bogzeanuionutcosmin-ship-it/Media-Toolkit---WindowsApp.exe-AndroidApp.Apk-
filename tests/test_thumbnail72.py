@@ -40,3 +40,23 @@ class Repair72(unittest.TestCase):
         self.assertIn('finală',result.detail)
         self.assertEqual(self.p.read_bytes(),self.original)
         self.assertEqual(list(self.root.iterdir()),[self.p])
+
+    def test_cancel_after_publish(self):
+        from media_toolkit.jobs import Cancelled
+        session=Mock()
+        session.probe.side_effect=[self.miss,self.miss,self.ok,Cancelled()]
+        with self.assertRaises(Cancelled):
+            fix_one(self.p,None,self.root,self.ctx,session=session)
+        self.assertEqual(self.p.read_bytes(),self.original)
+        self.assertEqual(list(self.root.iterdir()),[self.p])
+
+    def test_changed_stream_blocked(self):
+        from unittest.mock import patch
+        session=Mock()
+        session.probe.side_effect=[self.miss,self.miss,self.ok]
+        with patch('media_toolkit.thumbnail_repair.fingerprints',side_effect=[b'first',b'second']):
+            result=fix_one(self.p,None,self.root,self.ctx,session=session)
+        self.assertEqual(result.status,'unfixed')
+        self.assertIn('diferă',result.detail)
+        self.assertEqual(self.p.read_bytes(),self.original)
+        self.assertEqual(list(self.root.iterdir()),[self.p])
