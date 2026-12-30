@@ -573,7 +573,7 @@ class App(tk.Tk):
         if photo:
             ttk.Checkbutton(self.body,text='Include chipuri similare la Probabile',variable=faces).pack(anchor='w')
         ttk.Label(self.body,text=('Probabile include scene similare. Asemănarea unui chip nu confirmă identitatea.' if photo else
-            '_a = cel mai lung · _b = calitate estimată maximă · _ab = ambele. Verific și după intro. Restul încep la _c. Totală compară 1, 2 sau 4 cadre/s.'),
+            '_a = cea mai bună imagine estimată · _b = cel mai lung · _ab = ambele. La egalitate vizuală câștigă durata. Restul încep la _c.'),
             wraplength=680).pack(anchor='w',pady=5)
         ttk.Label(self.body,text='Start mută imediat toate exemplarele găsite în foldere separate. Fișierele unice rămân pe loc. Undo inversează câte o mutare.',wraplength=680).pack(anchor='w')
         def start():

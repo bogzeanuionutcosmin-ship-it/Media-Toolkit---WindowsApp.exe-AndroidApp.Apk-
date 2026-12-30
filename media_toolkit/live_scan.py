@@ -32,13 +32,14 @@ class Entry:
 move_lock=Lock()
 
 
-def video_labels(items):
+def video_labels(items,ctx):
+    from .visual_quality import winner
     longest=max(items,key=lambda e:e.rank)
-    quality=max(items,key=lambda e:(e.rank[1:],e.rank[0]))
+    quality=winner(items,ctx)
     rest=iter(letters(i) for i in range(2,len(items)+2))
     labels=[]
     for entry in items:
-        label=('a' if entry is longest else '')+('b' if entry is quality else '')
+        label=('a' if entry is quality else '')+('b' if entry is longest else '')
         labels.append(label or next(rest))
     return labels
 
@@ -75,7 +76,7 @@ class Groups:
                 import uuid
                 members=[*group,b] if group else [a,b]
                 changes=[]
-                for entry,label in zip(members,video_labels(members)):
+                for entry,label in zip(members,video_labels(members,self.ctx)):
                     dest=base.with_name(base.name+'_'+label+entry.path.suffix)
                     if dest!=entry.path:
                         if identity(entry.path)!=entry.before:raise ValueError('Membru schimbat')
@@ -323,7 +324,9 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                 db.commit()
             entries[item]=e
             if e.key:hashes.setdefault(e.key,item)
-            if other is not None:groups.pair(entries[other],e,folder)
+            if other is not None:
+                if not photo and e.key and entries[other].key==e.key:e.origin=entries[other].origin
+                groups.pair(entries[other],e,folder)
 
         def status(force=False):
             rows=list(active.values())
