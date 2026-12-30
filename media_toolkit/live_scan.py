@@ -3,7 +3,10 @@ from concurrent.futures import ThreadPoolExecutor,wait,FIRST_COMPLETED
 from dataclasses import dataclass,replace
 from pathlib import Path
 from threading import local,Event
-import hashlib,math,tempfile,shutil
+import hashlib,math,tempfile,shutil,os
+from time import monotonic
+from .video_memory import memory_path,recall,remember
+from .resources import available_memory
 from threading import Lock
 from .catalog import Catalog
 from .duplicates import existing_number,letters
@@ -70,10 +73,13 @@ class Groups:
 
 
 class Reader:
-    def __init__(self,ctx,stop):
-        self.ctx,self.stop=ctx,stop
+    def __init__(self,ctx,stop,limit):
+        self.ctx,self.stop,self.limit=ctx,stop,limit
     @property
-    def profile(self):return replace(self.ctx.profile,threads=max(1,self.ctx.profile.threads//2))
+    def profile(self):
+        p=self.ctx.profile
+        n=max(1,(os.cpu_count() or 2)//max(1,self.limit()))
+        return replace(p,threads=min(n,p.threads) if p.name=='Maxim' else min(n,max(1,p.threads//2)))
     def check(self):
         if self.stop.is_set():raise Cancelled()
         self.ctx.check()
@@ -91,7 +97,12 @@ def film(path,duration,speed,total,ctx,update):
             raw=ffmpeg(['-ss',str(start),'-i',path,'-map','0:V:0','-t',str(length),
                 '-vf',f'fps={rate},scale=27:27:flags=area,format=rgb24','-an','-threads','1',
                 '-f','rawvideo','-'],ctx,timeout=240)
-            if len(raw)<2187:raise MediaError('Segment nedecodat')
+            if len(raw)<2187:
+                # The last fraction of a second may yield no fps-filtered frame.
+                raw=ffmpeg(['-ss',str(start),'-i',path,'-map','0:V:0','-frames:v','1',
+                    '-vf','scale=27:27:flags=area,format=rgb24','-an','-threads','1',
+                    '-f','rawvideo','-'],ctx,timeout=60)
+                if len(raw)<2187:raise MediaError(f'Segment nedecodat la {start}s din {duration:.1f}s')
             for i in range(len(raw)//2187):
                 ctx.check()
                 frame=sample(0,raw[i*2187:(i+1)*2187])
@@ -106,12 +117,14 @@ def film(path,duration,speed,total,ctx,update):
         raise
 
 
-def match_film(db,item,stream,speed,ctx):
+def match_film(db,item,stream,speed,ctx,tick=lambda:None):
     rate={'Rapid':1,'Mediu':2,'Lent':4}[speed]
     votes={}
     match=None
+    insert=[]
     while raw:=stream.read(107):
         ctx.check()
+        tick()
         pos=int.from_bytes(raw[:8],'little')
         h=int.from_bytes(raw[8:24],'little')
         keys=[(i<<24)|((h>>(i*32))&0xffffff) for i in range(4)]
@@ -126,7 +139,11 @@ def match_film(db,item,stream,speed,ctx):
                 if len(seen)>=4 and pos-seen[0][0]>=3*rate:
                     match=other
                     break
-        db.executemany('INSERT INTO anchors VALUES(?,?,?,?)',((k,item,pos,raw[8:]) for k in keys))
+        insert.extend((k,item,pos,raw[8:]) for k in keys)
+        if len(insert)>=1024:
+            db.executemany('INSERT INTO anchors VALUES(?,?,?,?)',insert)
+            insert.clear()
+    db.executemany('INSERT INTO anchors VALUES(?,?,?,?)',insert)
     return match
 
 
@@ -141,16 +158,24 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
         from .photo_search import Faces,Vectors,cv2,scene,local_features,same_view,read_image
         scenes,people=Vectors(),Vectors()
     stop=Event()
-    reader=Reader(ctx,stop)
-    with Catalog(state) as index:
+    reader=Reader(ctx,stop,limit)
+    state.mkdir(parents=True,exist_ok=True)
+    memory=state/'video-memory-v1'
+    if not photo and not exact:memory.mkdir(exist_ok=True)
+    with Catalog(state) as index,tempfile.NamedTemporaryFile(mode='w',encoding='utf-8-sig',prefix='duplicate-errors-',suffix='.txt',dir=state,delete=False) as log:
         total=index.scan(root,ctx,recursive=getattr(ctx,'recursive_scan',False),kind=kind)
         db=index.db
         db.executescript('CREATE TABLE anchors(k INTEGER,id INTEGER,t INTEGER,v BLOB);CREATE INDEX lookup ON anchors(k);CREATE TABLE features(id INTEGER PRIMARY KEY,data BLOB);')
         groups=Groups(index,root,state,kind,ctx)
+        log.write('Sursă | Etapă | Cauză\n')
         sizes={r[0] for r in db.execute('SELECT size FROM media GROUP BY size HAVING COUNT(*)>1')}
         entries={};hashes={};active={};pending={}
         done=0
+        reused=set()
+        last_tick=0.
         errors=db.execute('SELECT COUNT(*) FROM errors').fetchone()[0]
+        for path,error in db.execute('SELECT path,error FROM errors'):log.write(f'{path} | Inventar | {error}\n')
+        log.flush()
         def prepare(row):
             item,name,size,mtime,_,_=row
             path=Path(name)
@@ -169,6 +194,14 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                         update(int((99 if exact else 9)*f.tell()/size),'SHA-256')
                 key=digest.hexdigest()
             if exact:return Entry(path,before,key,(size,))
+            if not photo:
+                update(8,'verific memoria')
+                target=memory_path(memory,path,before,mode,speed)
+                cached=recall(target)
+                if cached:
+                    reused.add(item)
+                    update(94,'din memorie · așteaptă compararea')
+                    return Entry(path,before,key,*cached)
             update(10,'metadate')
             meta=probe(path,reader)
             pixels=(meta['width'] or 0)*(meta['height'] or 0)
@@ -188,7 +221,15 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                 duration=int(frames.strip())/meta['fps']
             if not duration or not math.isfinite(duration) or duration<=0:raise ValueError('Durată necunoscută')
             data=film(path,duration,speed,mode=='Totală',reader,update)
-            return Entry(path,before,key,(duration,pixels,meta['fps'] or 0,size/duration),data)
+            rank=(duration,pixels,meta['fps'] or 0,size/duration)
+            try:
+                if identity(path)!=before:raise ValueError('Fișier schimbat la analiză')
+                if shutil.disk_usage(memory).free>1024**3:remember(target,rank,data,reader)
+                update(94,'pregătit · așteaptă compararea')
+                return Entry(path,before,key,rank,data)
+            except BaseException:
+                data.close()
+                raise
 
         def accept(item,e):
             if identity(e.path)!=e.before:raise ValueError('Sursă schimbată')
@@ -214,7 +255,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     for face in portraits:people.add(item,face)
                 else:
                     folder='Duplicate posibile'
-                    other=match_film(db,item,e.data,speed,ctx)
+                    other=match_film(db,item,e.data,speed,ctx,heartbeat)
                 db.commit()
             entries[item]=e
             if e.key:hashes.setdefault(e.key,item)
@@ -224,21 +265,38 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             rows=list(active.values())
             ctx.file_rows=tuple(rows)
             ctx.file_percent=rows[0][0] if rows else 100
-            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Active {len(rows)}',force=force)
+            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Din memorie {len(reused)} · Active {len(rows)}',force=force)
         rows=iter(index.rows(kind))
-        pool=ThreadPoolExecutor(max_workers=4)
+        pool=ThreadPoolExecutor(max_workers=8)
+        more=True
+        def fill():
+            nonlocal more
+            requested=max(1,min(8,limit()))
+            if requested>4:
+                free=available_memory()
+                if free is not None and free<2*1024**3:requested=4
+            while more and len(pending)<requested:
+                row=next(rows,None)
+                if row is None:more=False;break
+                pending[pool.submit(prepare,row)]=row
+        def heartbeat():
+            nonlocal last_tick
+            now=monotonic()
+            if now-last_tick>.4:
+                last_tick=now
+                fill()
+                status()
         try:
             more=True
             while more or pending:
                 ctx.check()
-                while more and len(pending)<max(1,min(4,limit())):
-                    row=next(rows,None)
-                    if row is None:more=False;break
-                    pending[pool.submit(prepare,row)]=row[0]
+                fill()
                 status()
                 if not pending:break
                 for future in wait(pending,timeout=.15,return_when=FIRST_COMPLETED).done:
-                    item=pending.pop(future)
+                    row=pending.pop(future)
+                    item=row[0]
+                    fill()
                     e=None
                     try:
                         e=future.result()
@@ -248,6 +306,9 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                             accept(item,e)
                     except (MediaError,ValueError,OSError) as exc:
                         errors+=1
+                        stage=active.get(item,(0,'pregătire'))[1]
+                        log.write(f'{row[1]} | {stage} | {type(exc).__name__} | {exc}\n')
+                        log.flush()
                         if isinstance(exc,OSError) and exc.errno==28:raise
                     finally:
                         if e:
@@ -256,7 +317,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                         active.pop(item,None)
                     done+=1
             status(True)
-            return f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Erori {errors}'
+            return f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Erori {errors} · Din memorie {len(reused)} · Jurnal {log.name}'
         finally:
             stop.set()
             pool.shutdown(wait=True,cancel_futures=True)

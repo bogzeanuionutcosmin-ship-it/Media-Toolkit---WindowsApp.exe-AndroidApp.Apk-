@@ -97,7 +97,7 @@ class App(tk.Tk):
         self.file_bar=ttk.Progressbar(self.file_row,maximum=100,style='Accent.Horizontal.TProgressbar')
         self.file_bar.pack(side='left',fill='x',expand=True)
         self.tracks=[]
-        for _ in range(4):
+        for _ in range(9):
             line=ttk.Frame(bottom,style='Bottom.TFrame')
             label=ttk.Label(line,style='Detail.TLabel',width=55)
             label.pack(side='left')
@@ -567,7 +567,7 @@ class App(tk.Tk):
         for column,(title,var,choices) in enumerate((
             ('Analiză',mode,('Exacte','Probabile') if photo else ('Parțială','Totală','Exacte')),
             ('Viteză',speed,('Rapid','Mediu','Lent')),
-            ('Fișiere simultan · live',parallel,('1','2','4')))):
+            ('Fișiere simultan · live',parallel,('1','2','4','6','8')))):
             ttk.Label(controls,text=title).grid(row=0,column=column,sticky='w')
             ttk.Combobox(controls,textvariable=var,state='readonly',values=choices,width=20).grid(row=1,column=column,padx=(0,12))
         if photo:
@@ -586,6 +586,12 @@ class App(tk.Tk):
                 return scan(Path(src),self.state_dir,'photo' if photo else 'video',selected,pace,lambda:limit[0],ctx,include)
             self.scan_job(name,src,run)
         ttk.Button(self.body,text='Start',style='Primary.TButton',command=start).pack(anchor='w',pady=8)
+        def journals():
+            import os
+            logs=sorted(self.state_dir.glob('duplicate-errors-*.txt'),key=lambda p:p.stat().st_ctime,reverse=True)
+            if logs:os.startfile(str(logs[0]))
+            else:messagebox.showinfo(name,'Jurnalul se creează la prima analiză.')
+        ttk.Button(self.body,text='Deschide ultimul jurnal de erori',command=journals).pack(anchor='w')
 
     def duplicate_review_screen(self,name='Duplicate Video'):
         self.clear();token=self.sort_token

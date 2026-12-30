@@ -39,5 +39,5 @@ class Video69(unittest.TestCase):
                 return Mock()
             widgets.Button.side_effect=button
             App.duplicate(app,'Duplicate Video')
-            self.assertEqual(set(buttons),{'← Meniu','Start'})
+            self.assertEqual(set(buttons),{'← Meniu','Start','Deschide ultimul jurnal de erori'})
             self.assertFalse(analyze.called)
