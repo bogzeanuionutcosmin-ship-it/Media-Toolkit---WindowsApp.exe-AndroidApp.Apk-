@@ -39,12 +39,11 @@ def read_mp4(path,ctx):
 
         top={}
         for tag,bounds in boxes(0,os.fstat(src.fileno()).st_size):
-            if tag==b'moof':return None
             top[tag]=bounds
             if b'moov' in top and b'mdat' in top:break
         if b'mdat' not in top:return None
         movie=list(boxes(*top[b'moov']))
-        if any(tag==b'mvex' for tag,_ in movie):return None
+        fragmented=b'moof' in top and b'mvex' in dict(movie)
         mvhd=dict(movie)[b'mvhd']
         version=field(mvhd,0,1)
         if version>1:return None
@@ -61,6 +60,10 @@ def read_mp4(path,ctx):
             desc=table[b'stsd']
             width,height=field(desc,40,2),field(desc,42,2)
             count=field(table[b'stsz'],8,4)
+            if fragmented and not count and width and height:
+                # The initialization segment can declare the full duration even
+                # when the sample counts are stored separately in each fragment.
+                return dict(width=width,height=height,duration=duration,fps=None)
             if not width or not height or count<2 or count/duration>500:return None
             return dict(width=width,height=height,duration=duration,fps=count/duration)
 

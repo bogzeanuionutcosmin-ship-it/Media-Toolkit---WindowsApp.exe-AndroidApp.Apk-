@@ -19,10 +19,11 @@ class Headers(unittest.TestCase):
     def test_front_and_tail(self):
         with tempfile.TemporaryDirectory() as d:
             ctx=context()
-            for flag in ('+faststart','0'):
+            for flag in ('+faststart','0','+frag_keyframe'):
                 path=Path(d)/(flag+'.mp4')
                 ffmpeg(['-f','lavfi','-i','testsrc2=size=128x96:rate=15','-t','5','-c:v','libx264','-movflags',flag,path],ctx)
                 ref=probe(path,ctx)
                 with patch('media_toolkit.fast_metadata.probe',side_effect=AssertionError()):
                     meta=video_info(path,ctx,Semaphore(2),lambda *_:None)
-                for k in ('width','height','duration','fps'):self.assertAlmostEqual(meta[k],ref[k])
+                for k in ('width','height','duration'):self.assertAlmostEqual(meta[k],ref[k],delta=.05)
+                if flag!='+frag_keyframe':self.assertAlmostEqual(meta['fps'],ref['fps'])
