@@ -130,6 +130,26 @@ def rapid_windows(duration):
     yield math.ceil(duration)-6,6
 
 
+def via_mp4(path,before,key,size,speed,mode,ctx,update,cause):
+    from .thumbnail_repair import fingerprints
+    with tempfile.TemporaryDirectory(prefix='mt-probe-') as tmp:
+        dest=Path(tmp)/'check.mp4'
+        if shutil.disk_usage(tmp).free<size+512*1024**2:raise MediaError(f'{cause} · spațiu insuficient pentru copia MP4')
+        try:
+            update(11,'copiere fluxuri MP4')
+            ffmpeg(['-xerror','-i',path,'-map','0','-c','copy','-movflags','+faststart',dest],ctx,timeout=600)
+            update(12,'verific SHA-256 și decodarea MP4')
+            if fingerprints(path,ctx)!=fingerprints(dest,ctx):raise MediaError('Fluxuri diferite')
+            meta=probe(dest,ctx)
+            duration=meta['duration']
+            if not duration or not math.isfinite(duration) or duration<=0:raise MediaError('Durată absentă')
+            ffmpeg(['-xerror','-err_detect','explode','-i',dest,'-map','0:V','-map','0:a?','-f','null','-'],ctx,timeout=3600)
+            data=film(dest,duration,speed,mode=='Totală',ctx,update)
+            return Entry(path,before,key,(duration,meta['width']*meta['height'],meta['fps'] or 0,size/duration),data)
+        except MediaError as err:
+            raise MediaError(f'{cause} · Copie MP4 refuzată: {err}') from err
+
+
 def film(path,duration,speed,total,ctx,update):
     rate={'Rapid':1,'Mediu':2,'Lent':4}[speed]
     parts=([(start,min(60,math.ceil(duration-start))) for start in range(0,math.ceil(duration),60)]
@@ -139,9 +159,23 @@ def film(path,duration,speed,total,ctx,update):
         # Fixed records keep RAM bounded even for hours of footage.
         for n,(start,length) in enumerate(parts):
             update(10+int(84*n/len(parts)),f'{start}s / {duration:.0f}s')
-            raw=ffmpeg(['-ss',str(start),'-i',path,'-map','0:V:0','-t',str(length),
-                '-vf',f'fps={rate},scale=27:27:flags=area,format=rgb24','-an','-threads','1',
-                '-f','rawvideo','-'],ctx,timeout=240)
+            def decode(at,tolerant=False):
+                options=['-v','fatal','-fflags','+discardcorrupt','-err_detect','ignore_err'] if tolerant else []
+                return ffmpeg([*options,'-ss',str(at),'-i',path,'-map','0:V:0','-t',str(length),
+                    '-vf',f'fps={rate},scale=27:27:flags=area,format=rgb24','-an','-threads','1',
+                    '-f','rawvideo','-'],ctx,timeout=240)
+            try:raw=decode(start)
+            except MediaError as exc:
+                if total or not any(token in str(exc).lower() for token in
+                    ('decoder','decoding','invalid data','limita diagnosticelor','header damaged','no frame','reference count')):raise
+                update(10+int(84*n/len(parts)),f'reîncerc decodarea la {start}s')
+                raw=decode(start,True)
+            if len(raw)<2187 and start and not total:
+                earlier=max(0,start-12)
+                update(10+int(84*n/len(parts)),f'caut cadre lizibile la {earlier}s')
+                retry=decode(earlier,True)
+                if len(retry)>=2187:
+                    start,raw=earlier,retry
             if len(raw)<2187:
                 # The last fraction of a second may yield no fps-filtered frame.
                 raw=ffmpeg(['-ss',str(start),'-i',path,'-map','0:V:0','-frames:v','1',
@@ -242,6 +276,8 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
         sizes={r[0] for r in db.execute('SELECT size FROM media GROUP BY size HAVING COUNT(*)>1')}
         entries={};hashes={};active={};pending={}
         done=0
+        damaged=0
+        failed_sources={}
         reused=set()
         last_tick=0.
         errors=db.execute('SELECT COUNT(*) FROM errors').fetchone()[0]
@@ -250,11 +286,21 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
         from threading import Semaphore
         probes=Semaphore(2)
         def prepare(row):
+            try:return inspect_row(row)
+            except MediaError as exc:
+                if not photo and any(word in str(exc).lower() for word in ('moov atom not found','invalid data','segment nedecodat','header damaged','decoding error','no frame!','invalid nal','packet corrupt','partial file','reference count overflow')):
+                    failed_sources[row[0]]=True
+                raise
+
+        def inspect_row(row):
             item,name,size,mtime,_,_=row
             path=Path(name)
             def update(percent,stage):active[item]=(percent,path.name+' · '+stage)
             update(0,'verific')
             before=identity(path)
+            if not photo and before[2:]==[size,mtime] and not size:
+                failed_sources[item]=True
+                raise ValueError('Fișier gol')
             if before[2:]!=[size,mtime] or not size:raise ValueError('Gol sau schimbat')
             if exact and size not in sizes:return None
             key=None
@@ -279,7 +325,11 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             if photo:
                 meta=probe(path,reader)
             else:
-                meta=video_info(path,reader,probes,update)
+                try:
+                    meta=video_info(path,reader,probes,update)
+                except MediaError as exc:
+                    if 'invalid data' not in str(exc).lower() or 'moov atom not found' in str(exc).lower():raise
+                    return via_mp4(path,before,key,size,speed,mode,reader,update,exc)
             pixels=(meta['width'] or 0)*(meta['height'] or 0)
             if photo:
                 update(30,'imagine')
@@ -296,7 +346,10 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     '-select_streams','v:0','-show_entries','stream=nb_read_frames','-of','csv=p=0',path],reader,timeout=600)
                 duration=int(frames.strip())/meta['fps']
             if not duration or not math.isfinite(duration) or duration<=0:raise ValueError('Durată necunoscută')
-            data=film(path,duration,speed,mode=='Totală',reader,update)
+            try:data=film(path,duration,speed,mode=='Totală',reader,update)
+            except MediaError as exc:
+                if not any(s in str(exc).lower() for s in ('segment nedecodat','invalid data','header damaged','decoding error')):raise
+                return via_mp4(path,before,key,size,speed,mode,reader,update,exc)
             rank=(duration,pixels,meta['fps'] or 0,size/duration)
             try:
                 if identity(path)!=before:raise ValueError('Fișier schimbat la analiză')
@@ -391,6 +444,22 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     except (MediaError,ValueError,OSError) as exc:
                         errors+=1
                         stage=active.get(item,(0,'pregătire'))[1]
+                        if failed_sources.pop(item,False):
+                            from .media_health import structural_damage
+                            from .files import available
+                            src=Path(row[1])
+                            try:
+                                current=identity(src)
+                                if current[2:]==list(row[2:4]) and src.parent.name.casefold()!='corupte':
+                                    proof=structural_damage(src,current)
+                                    if proof:
+                                        dest=available(root/'Corupte'/src.name)
+                                        with move_lock,Journal(state/'journal.sqlite3') as journal:
+                                            journal.move(src,dest,ctx,kind='corrupt-confirmed',expected=current)
+                                        damaged+=1
+                                        stage+=f' · {proof} · mutat în {dest}'
+                            except (OSError,ValueError,RuntimeError,MediaError) as problem:
+                                stage+=f' · carantină neconfirmată {problem}'
                         report.record(row[1],stage,exc)
                         if isinstance(exc,OSError) and exc.errno==28:raise
                     finally:
@@ -401,7 +470,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     done+=1
             status(True)
             report.finish('Finalizat',done,total)
-            return f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Erori {errors} · Din memorie {len(reused)} · Jurnal {log.name}'
+            return f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Corupte {damaged} · Erori {errors} · Din memorie {len(reused)} · Jurnal {log.name}'
         except Cancelled:
             report.finish('Anulat',done,total)
             raise

@@ -26,11 +26,20 @@ def diagnose(path,error):
     if 'timp maxim' in msg:
         return 'Limită de timp depășită','Reîncearcă cu 1 sau 2 fișiere simultan și verifică viteza discului.'
     if 'moov atom not found' in msg:
+        hint=explain_missing(path)
+        if 'trunchiat' in hint:
+            return 'MP4 trunchiat · index moov negăsit','Verifică finalizarea transferului și recopiază sursa. Pentru recuperare parțială încearcă Video Repair cu un clip valid de la aceeași cameră.'
+        if 'nerecunoscut' in hint:
+            return 'Antet necunoscut · moov negăsit','Verifică formatul real și aplicația de origine. Dacă fișierul este protejat, exportă-l din aplicația care l-a creat.'
         return 'Index MP4 moov negăsit','Verifică dacă descărcarea este completă. Recopiază sursa sau încearcă Video Repair cu un clip valid de la aceeași cameră. Recuperarea depinde de datele rămase.'
     if 'niciun flux vizual' in msg:
         return 'Flux video nedetectat','Verifică dacă fișierul conține doar audio sau o copertă și verifică extensia.'
     if 'durată necunoscută' in msg:
         return 'Durată indisponibilă','Verifică durata în MediaInfo. Dacă se redă, încearcă refacerea indexului pe o copie.'
+    if 'ebml header parsing failed' in msg:
+        return 'Antet WebM sau Matroska invalid','Verifică formatul și descarcă din nou o copie completă.'
+    if any(x in msg for x in ('header damaged','reference count overflow','no frame!','error while decoding','packet to decoder','limita diagnosticelor')):
+        return 'Erori repetate la decodare','Verifică redarea în zona indicată și diagnosticul Video Repair pe o copie.'
     if 'segment nedecodat' in msg or 'invalid nal' in msg or 'partial file' in msg:
         return 'Decodare incompletă','Verifică redarea la poziția indicată și folosește Video Repair pe o copie.'
     if 'invalid data' in msg or 'invalid argument' in msg:
