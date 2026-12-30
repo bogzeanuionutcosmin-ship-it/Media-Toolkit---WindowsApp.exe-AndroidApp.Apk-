@@ -10,6 +10,7 @@ from .resources import available_memory
 from threading import Lock
 from .catalog import Catalog
 from .scan_report import Report
+from .fast_metadata import video_info
 from .duplicates import existing_number,letters
 from .files import Journal,identity,direct_directory_identity
 from .engine import probe,ffmpeg,MediaError,run_tool
@@ -278,16 +279,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             if photo:
                 meta=probe(path,reader)
             else:
-                while not probes.acquire(timeout=.2):reader.check()
-                try:
-                    try:
-                        meta=probe(path,reader,quick=True)
-                        if not meta['duration']:raise MediaError('Durată necunoscută')
-                    except MediaError as exc:
-                        update(10,'reîncerc metadatele · '+str(exc)[:65])
-                        meta=probe(path,reader,timeout=120)
-                finally:
-                    probes.release()
+                meta=video_info(path,reader,probes,update)
             pixels=(meta['width'] or 0)*(meta['height'] or 0)
             if photo:
                 update(30,'imagine')
