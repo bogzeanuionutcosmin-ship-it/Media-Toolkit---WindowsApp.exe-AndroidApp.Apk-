@@ -9,6 +9,7 @@ from .video_memory import memory_path,recall,remember
 from .resources import available_memory
 from threading import Lock
 from .catalog import Catalog
+from .scan_report import Report
 from .duplicates import existing_number,letters
 from .files import Journal,identity,direct_directory_identity
 from .engine import probe,ffmpeg,MediaError,run_tool
@@ -220,18 +221,18 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
     memory=state/'video-memory-v1'
     if not photo and not exact:memory.mkdir(exist_ok=True)
     with Catalog(state) as index,tempfile.NamedTemporaryFile(mode='w',encoding='utf-8-sig',prefix='duplicate-errors-',suffix='.txt',dir=state,delete=False) as log:
+        report=Report(log,root,kind,mode,speed,limit)
         total=index.scan(root,ctx,recursive=getattr(ctx,'recursive_scan',False),kind=kind)
         db=index.db
         db.executescript('CREATE TABLE anchors(k INTEGER,id INTEGER,t INTEGER,v BLOB);CREATE INDEX lookup ON anchors(k);CREATE TABLE features(id INTEGER PRIMARY KEY,data BLOB);')
         groups=Groups(index,root,state,kind,ctx)
-        log.write('Sursă | Etapă | Cauză\n')
         sizes={r[0] for r in db.execute('SELECT size FROM media GROUP BY size HAVING COUNT(*)>1')}
         entries={};hashes={};active={};pending={}
         done=0
         reused=set()
         last_tick=0.
         errors=db.execute('SELECT COUNT(*) FROM errors').fetchone()[0]
-        for path,error in db.execute('SELECT path,error FROM errors'):log.write(f'{path} | Inventar | {error}\n')
+        for path,error in db.execute('SELECT path,error FROM errors'):report.record(path,'Inventar',error)
         log.flush()
         def prepare(row):
             item,name,size,mtime,_,_=row
@@ -370,8 +371,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     except (MediaError,ValueError,OSError) as exc:
                         errors+=1
                         stage=active.get(item,(0,'pregătire'))[1]
-                        log.write(f'{row[1]} | {stage} | {type(exc).__name__} | {exc}\n')
-                        log.flush()
+                        report.record(row[1],stage,exc)
                         if isinstance(exc,OSError) and exc.errno==28:raise
                     finally:
                         if e:
@@ -380,7 +380,15 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                         active.pop(item,None)
                     done+=1
             status(True)
+            report.finish('Finalizat',done,total)
             return f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Erori {errors} · Din memorie {len(reused)} · Jurnal {log.name}'
+        except Cancelled:
+            report.finish('Anulat',done,total)
+            raise
+        except Exception as exc:
+            report.record(root,'Oprire analiză',exc)
+            report.finish('Întrerupt',done,total)
+            raise
         finally:
             stop.set()
             pool.shutdown(wait=True,cancel_futures=True)

@@ -592,6 +592,7 @@ class App(tk.Tk):
             if logs:os.startfile(str(logs[0]))
             else:messagebox.showinfo(name,'Jurnalul se creează la prima analiză.')
         ttk.Button(self.body,text='Deschide ultimul jurnal de erori',command=journals).pack(anchor='w')
+        ttk.Button(self.body,text='Toate jurnalele de erori',command=lambda:__import__('os').startfile(str(self.state_dir))).pack(anchor='w')
 
     def duplicate_review_screen(self,name='Duplicate Video'):
         self.clear();token=self.sort_token
