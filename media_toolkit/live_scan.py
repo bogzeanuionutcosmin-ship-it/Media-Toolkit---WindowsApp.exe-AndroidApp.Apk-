@@ -25,9 +25,21 @@ class Entry:
     rank:tuple
     data:object=None
     group:object=None
+    origin:float=0.
 
 
 move_lock=Lock()
+
+
+def video_labels(items):
+    longest=max(items,key=lambda e:e.rank)
+    quality=max(items,key=lambda e:(e.rank[1:],e.rank[0]))
+    rest=iter(letters(i) for i in range(2,len(items)+2))
+    labels=[]
+    for entry in items:
+        label=('a' if entry is longest else '')+('b' if entry is quality else '')
+        labels.append(label or next(rest))
+    return labels
 
 
 class Groups:
@@ -45,7 +57,7 @@ class Groups:
             group=a.group
             best=group[0]
             if identity(best.path)!=best.before:raise ValueError('Original schimbat')
-            base=best.path.with_name(best.path.stem[:-2])
+            base=best.path.with_name(best.path.stem.rsplit('_',1)[0])
         else:
             self.number+=1
             base=self.root/folder/f'{self.prefix}{self.number}'
@@ -58,6 +70,25 @@ class Groups:
                 entry.path=dest
                 entry.before=identity(dest)
                 entry.group=group
+            if self.prefix=='Video':
+                import uuid
+                members=[*group,b] if group else [a,b]
+                changes=[]
+                for entry,label in zip(members,video_labels(members)):
+                    dest=base.with_name(base.name+'_'+label+entry.path.suffix)
+                    if dest!=entry.path:
+                        if identity(entry.path)!=entry.before:raise ValueError('Membru schimbat')
+                        if os.path.lexists(dest) and all(x.path!=dest for x in group):
+                            raise FileExistsError(dest)
+                        changes.append((entry,label))
+                for entry,label in changes:
+                    if entry.group is not None:
+                        place(entry,'temp'+uuid.uuid4().hex)
+                for entry,label in sorted(changes,key=lambda pair:pair[0].group is None):
+                    place(entry,label)
+                group[:]=members
+                self.found+=1
+                return
             if not group:
                 if b.rank>a.rank:a,b=b,a
                 place(a,'a')
@@ -117,9 +148,31 @@ def film(path,duration,speed,total,ctx,update):
         raise
 
 
-def match_film(db,item,stream,speed,ctx,tick=lambda:None):
+def confirm_sequence(current,previous,shift,rate,ctx):
+    # Verify the same offset throughout the shorter clip, including unsampled gaps.
+    offset=shift/rate
+    start=max(0.,offset)
+    stop=min(current.rank[0],previous.rank[0]+offset)
+    shorter=min(current.rank[0],previous.rank[0])
+    if stop-start<max(3.,shorter*.75):return False
+    def frame(entry,t):
+        raw=ffmpeg(['-ss',str(t),'-i',entry.path,'-map','0:V:0','-frames:v','1',
+            '-vf','scale=27:27:flags=area,format=rgb24','-an','-threads','1','-f','rawvideo','-'],ctx,timeout=45)
+        return sample(t,raw) if len(raw)==2187 else None
+    hits=0
+    for i,fraction in enumerate((.5,.75,.3,.9,.6)):
+        t=start+(stop-start)*fraction
+        x,y=frame(current,t),frame(previous,t-offset)
+        if x and y and (x[1]^y[1]).bit_count()<=12 and sum(abs(a-b) for a,b in zip(x[4],y[4]))<=10*2187:
+            hits+=1
+        if hits+4-i<4:return False
+    return hits>=4
+
+
+def match_film(db,item,stream,speed,ctx,tick=lambda:None,verify=None):
     rate={'Rapid':1,'Mediu':2,'Lent':4}[speed]
     votes={}
+    rejected=set()
     match=None
     insert=[]
     while raw:=stream.read(107):
@@ -132,11 +185,15 @@ def match_film(db,item,stream,speed,ctx,tick=lambda:None):
             if (h^int.from_bytes(v[:16],'little')).bit_count()>8:continue
             if sum(abs(x-y) for x,y in zip(raw[26:],v[18:]))>8*81:continue
             key=(other,pos-t)
+            if key in rejected:continue
             if len(votes)>100000 and key not in votes:continue
             seen=votes.setdefault(key,[])
             if all((h^prev).bit_count()>=8 for _,prev in seen):
                 seen.append((pos,h))
                 if len(seen)>=4 and pos-seen[0][0]>=3*rate:
+                    if verify and not verify(other,pos-t,rate):
+                        rejected.add(key)
+                        continue
                     match=other
                     break
         insert.extend((k,item,pos,raw[8:]) for k in keys)
@@ -255,7 +312,13 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     for face in portraits:people.add(item,face)
                 else:
                     folder='Duplicate posibile'
-                    other=match_film(db,item,e.data,speed,ctx,heartbeat)
+                    def verify(candidate,shift,rate):
+                        prior=entries[candidate]
+                        if not confirm_sequence(e,prior,shift,rate,ctx):return False
+                        e.origin=prior.origin-shift/rate
+                        leader=max(prior.group or [prior],key=lambda member:member.rank)
+                        return leader is prior or confirm_sequence(e,leader,round((leader.origin-e.origin)*rate),rate,ctx)
+                    other=match_film(db,item,e.data,speed,ctx,heartbeat,verify)
                 db.commit()
             entries[item]=e
             if e.key:hashes.setdefault(e.key,item)

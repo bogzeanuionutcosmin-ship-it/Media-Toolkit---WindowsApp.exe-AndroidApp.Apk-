@@ -88,7 +88,7 @@ class Live(unittest.TestCase):
         size=long.stat().st_size
         result=scan(self.root,self.state,'video','Totală','Mediu',lambda:1,self.ctx)
         self.assertIn('mutate 3',result)
-        self.assertEqual((self.root/'Duplicate posibile'/'Video1_a.mp4').stat().st_size,size)
+        self.assertEqual(next((self.root/'Duplicate posibile').glob('Video1_a*.mp4')).stat().st_size,size)
 
     @unittest.skipUnless(os.name=='nt' and shutil.which('ffmpeg'),'Windows')
     def test_shell(self):
