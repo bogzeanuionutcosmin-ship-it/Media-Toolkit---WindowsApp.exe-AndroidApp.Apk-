@@ -560,14 +560,15 @@ class App(tk.Tk):
         faces=tk.BooleanVar(value=True)
         if not hasattr(self,'limits'):self.limits={}
         limit=self.limits.setdefault(name,[2])
-        parallel=tk.StringVar(value=str(limit[0]))
-        parallel.trace_add('write',lambda *_:limit.__setitem__(0,int(parallel.get())))
+        parallel=tk.StringVar(value=str(limit[0] or 'Auto'))
+        parallel.trace_add('write',lambda *_:limit.__setitem__(0,0 if parallel.get()=='Auto' else int(parallel.get())))
         controls=ttk.Frame(self.body)
         controls.pack(anchor='w',pady=8)
+        ttk.Label(self.body,text='Auto măsoară debitul în timpul scanării. Economic până la 2, Echilibrat până la 4, Maxim până la 8.',wraplength=690).pack(anchor='w')
         for column,(title,var,choices) in enumerate((
             ('Analiză',mode,('Exacte','Probabile') if photo else ('Parțială','Totală','Exacte')),
             ('Viteză',speed,('Rapid','Mediu','Lent')),
-            ('Fișiere simultan · live',parallel,('1','2','4','6','8')))):
+            ('Fișiere simultan · live',parallel,('Auto','1','2','4','6','8')))):
             ttk.Label(controls,text=title).grid(row=0,column=column,sticky='w')
             ttk.Combobox(controls,textvariable=var,state='readonly',values=choices,width=20).grid(row=1,column=column,padx=(0,12))
         if photo:

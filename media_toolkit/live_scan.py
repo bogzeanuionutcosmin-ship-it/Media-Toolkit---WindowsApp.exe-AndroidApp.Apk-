@@ -6,6 +6,7 @@ from threading import local,Event
 import hashlib,math,tempfile,shutil,os
 from time import monotonic
 from .video_memory import memory_path,recall,remember
+from .decode_session import Throughput
 from .resources import available_memory
 from threading import Lock
 from .catalog import Catalog
@@ -150,11 +151,18 @@ def via_mp4(path,before,key,size,speed,mode,ctx,update,cause):
             raise MediaError(f'{cause} · Copie MP4 refuzată: {err}') from err
 
 
-def film(path,duration,speed,total,ctx,update):
+def film(path,duration,speed,total,ctx,update,cache=None,small=False):
     rate={'Rapid':1,'Mediu':2,'Lent':4}[speed]
     parts=([(start,min(60,math.ceil(duration-start))) for start in range(0,math.ceil(duration),60)]
            if total else list(rapid_windows(duration) if speed=='Rapid' else windows(duration)))
     stream=tempfile.TemporaryFile()
+    session=None
+    if small and len(parts)>1 and path.suffix.lower() in ('.mp4','.m4v','.mov'):
+        try:
+            from .decode_session import Session
+            session=Session(path,ctx)
+        except Cancelled:raise
+        except Exception:pass
     try:
         # Fixed records keep RAM bounded even for hours of footage.
         for n,(start,length) in enumerate(parts):
@@ -164,7 +172,25 @@ def film(path,duration,speed,total,ctx,update):
                 return ffmpeg([*options,'-ss',str(at),'-i',path,'-map','0:V:0','-t',str(length),
                     '-vf',f'fps={rate},scale=27:27:flags=area,format=rgb24','-an','-threads','1',
                     '-f','rawvideo','-'],ctx,timeout=240)
-            try:raw=decode(start)
+            raw=None
+            if cache and start<3600:
+                from .window_store import read_window,write_window
+                raw=read_window(cache,start,length,rate)
+                if raw:update(10+int(84*n/len(parts)),f'{start}s · fereastră din memorie')
+            if raw is None and session:
+                try:
+                    decoded=session.read(start,length,rate,[r for r in (1,2) if r<rate] if cache and start<3600 else ())
+                    raw=decoded[rate]
+                    if cache and start<3600:
+                        for r,chunk in decoded.items():write_window(cache,start,length,r,chunk)
+                except Cancelled:raise
+                except Exception:
+                    session.close()
+                    session=None
+            try:
+                if raw is None:
+                    raw=decode(start)
+                    if cache and start<3600 and len(raw)==2187*length*rate:write_window(cache,start,length,rate,raw)
             except MediaError as exc:
                 if total or not any(token in str(exc).lower() for token in
                     ('decoder','decoding','invalid data','limita diagnosticelor','header damaged','no frame','reference count')):raise
@@ -194,6 +220,8 @@ def film(path,duration,speed,total,ctx,update):
     except BaseException:
         stream.close()
         raise
+    finally:
+        if session:session.close()
 
 
 def confirm_sequence(current,previous,shift,rate,ctx):
@@ -263,12 +291,14 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
         from .photo_search import Faces,Vectors,cv2,scene,local_features,same_view,read_image
         scenes,people=Vectors(),Vectors()
     stop=Event()
-    reader=Reader(ctx,stop,limit)
+    adaptive=Throughput(monotonic())
+    def chosen():return limit() or adaptive.level
+    reader=Reader(ctx,stop,chosen)
     state.mkdir(parents=True,exist_ok=True)
     memory=state/'video-memory-v1'
     if not photo and not exact:memory.mkdir(exist_ok=True)
     with Catalog(state) as index,tempfile.NamedTemporaryFile(mode='w',encoding='utf-8-sig',prefix='duplicate-errors-',suffix='.txt',dir=state,delete=False) as log:
-        report=Report(log,root,kind,mode,speed,limit)
+        report=Report(log,root,kind,mode,speed,chosen)
         total=index.scan(root,ctx,recursive=getattr(ctx,'recursive_scan',False),kind=kind)
         db=index.db
         db.executescript('CREATE TABLE anchors(k INTEGER,id INTEGER,t INTEGER,v BLOB);CREATE INDEX lookup ON anchors(k);CREATE TABLE features(id INTEGER PRIMARY KEY,data BLOB);')
@@ -346,7 +376,9 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     '-select_streams','v:0','-show_entries','stream=nb_read_frames','-of','csv=p=0',path],reader,timeout=600)
                 duration=int(frames.strip())/meta['fps']
             if not duration or not math.isfinite(duration) or duration<=0:raise ValueError('Durată necunoscută')
-            try:data=film(path,duration,speed,mode=='Totală',reader,update)
+            cache=memory_path(memory,path,before,'windows-v1','shared') if shutil.disk_usage(memory).free>2*1024**3 else None
+            try:data=film(path,duration,speed,mode=='Totală',reader,update,cache,
+                          0<pixels<=320*240 and (speed=='Rapid' or pixels<=176*144))
             except MediaError as exc:
                 if not any(s in str(exc).lower() for s in ('segment nedecodat','invalid data','header damaged','decoding error')):raise
                 return via_mp4(path,before,key,size,speed,mode,reader,update,exc)
@@ -402,13 +434,15 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             rows=list(active.values())
             ctx.file_rows=tuple(rows)
             ctx.file_percent=rows[0][0] if rows else 100
-            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Din memorie {len(reused)} · Active {len(rows)}',force=force)
+            auto=f' · Auto {adaptive.level}' if not limit() else ''
+            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Din memorie {len(reused)} · Active {len(rows)}'+auto,force=force)
         rows=iter(index.rows(kind))
         pool=ThreadPoolExecutor(max_workers=8)
         more=True
         def fill():
             nonlocal more
-            requested=max(1,min(8,limit()))
+            requested=limit() or adaptive.choose(monotonic(),{'Economic':2,'Echilibrat':4}.get(ctx.profile.name,8))
+            requested=max(1,min(8,requested))
             if requested>4:
                 free=available_memory()
                 if free is not None and free<2*1024**3:requested=4
@@ -438,6 +472,8 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     try:
                         e=future.result()
                         if e:
+                            if not limit() and item not in reused:
+                                adaptive.observe(min(60,e.rank[0]) if not photo and not exact else 1)
                             active[item]=(95,e.path.name+' · comparare')
                             status()
                             accept(item,e)
