@@ -15,7 +15,7 @@ def detail(rgb):
     for plane in (gray,gray.T):
         diff=np.abs(np.diff(plane,axis=1))
         blocks+=max(0.,float(diff[:,7::8].mean()-diff.mean()))
-    return float(np.mean(np.minimum(gradient,180)))/(1+.09*noise+.04*blocks)
+    return float(np.mean(np.minimum(gradient,240)**2))/(1+.09*noise+.04*blocks)
 
 
 def winner(items,ctx):
