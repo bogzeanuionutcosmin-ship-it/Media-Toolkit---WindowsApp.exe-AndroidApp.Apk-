@@ -118,10 +118,21 @@ class Reader:
         self.ctx.check()
 
 
+def rapid_windows(duration):
+    if duration<=18:
+        yield 0,math.ceil(duration)
+        return
+    yield 0,8
+    divisions=min(16,2*math.ceil(duration/600))
+    for i in range(1,divisions):
+        yield round(duration*i/divisions)-3,6
+    yield math.ceil(duration)-6,6
+
+
 def film(path,duration,speed,total,ctx,update):
     rate={'Rapid':1,'Mediu':2,'Lent':4}[speed]
     parts=([(start,min(60,math.ceil(duration-start))) for start in range(0,math.ceil(duration),60)]
-           if total else list(windows(duration)))
+           if total else list(rapid_windows(duration) if speed=='Rapid' else windows(duration)))
     stream=tempfile.TemporaryFile()
     try:
         # Fixed records keep RAM bounded even for hours of footage.
@@ -235,6 +246,8 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
         errors=db.execute('SELECT COUNT(*) FROM errors').fetchone()[0]
         for path,error in db.execute('SELECT path,error FROM errors'):report.record(path,'Inventar',error)
         log.flush()
+        from threading import Semaphore
+        probes=Semaphore(2)
         def prepare(row):
             item,name,size,mtime,_,_=row
             path=Path(name)
@@ -262,7 +275,19 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     update(94,'din memorie · așteaptă compararea')
                     return Entry(path,before,key,*cached)
             update(10,'metadate')
-            meta=probe(path,reader)
+            if photo:
+                meta=probe(path,reader)
+            else:
+                while not probes.acquire(timeout=.2):reader.check()
+                try:
+                    try:
+                        meta=probe(path,reader,quick=True)
+                        if not meta['duration']:raise MediaError('Durată necunoscută')
+                    except MediaError as exc:
+                        update(10,'reîncerc metadatele · '+str(exc)[:65])
+                        meta=probe(path,reader,timeout=120)
+                finally:
+                    probes.release()
             pixels=(meta['width'] or 0)*(meta['height'] or 0)
             if photo:
                 update(30,'imagine')
