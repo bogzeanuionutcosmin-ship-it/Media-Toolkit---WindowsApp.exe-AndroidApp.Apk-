@@ -42,10 +42,13 @@ def video_labels(items,ctx):
     identical=len({e.key for e in items})==1 and quality.key
     if identical and len(items)>1:longest=next(e for e in items if e is not quality)
     rest=iter(letters(i) for i in range(2,len(items)+2))
+    others=sorted((e for e in items if e is not quality and e is not longest),
+                  key=lambda e:getattr(e,'quality_score',0),reverse=True)
+    remaining={id(e):next(rest) for e in others}
     labels=[]
     for entry in items:
         label=('a' if entry is quality else '')+('b' if entry is longest else '')
-        labels.append(label or next(rest))
+        labels.append(label or remaining[id(entry)])
     return labels
 
 

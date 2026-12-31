@@ -29,6 +29,7 @@ def choose_equal(items,meta,fps_tolerance=.1):
               abs((x['fps'] or 0)-(y['fps'] or 0))<=fps_tolerance)
         if same and x['bitrate'] and y['bitrate'] and abs(x['bitrate']/y['bitrate']-1)>.05:
             return a if x['bitrate']>y['bitrate'] else b
+        if abs((x['duration'] or 0)-(y['duration'] or 0))<=.5:return a
         return a if (x['duration'] or 0)>=(y['duration'] or 0) else b
     best=items[0]
     for item in items[1:]:best=compare(best,item)

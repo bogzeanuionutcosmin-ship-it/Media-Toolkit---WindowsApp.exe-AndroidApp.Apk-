@@ -28,10 +28,12 @@ def prepare(root,state,ctx):
         ctx.progress(done-1,len(groups),'Reclasificare · Video'+number)
         if len(paths)<2:continue
         items=[]
+        details={}
         try:
             for p in paths:
                 before=identity(p)
                 info=metadata(p,ctx)
+                details[str(p)]=info
                 v=info['video']
                 key=digest(p,ctx)
                 if identity(p)!=before:raise ValueError('Fișier schimbat')
@@ -41,7 +43,8 @@ def prepare(root,state,ctx):
             labels=video_labels(items,ctx)
             for e,label in zip(items,labels):
                 dest=e.path.with_name(f'Video{number}_{label}{e.path.suffix}')
-                rows.append(dict(src=str(e.path),dst=str(dest),identity=e.before,hash=e.key,status='preview',group=number))
+                rows.append(dict(src=str(e.path),dst=str(dest),identity=e.before,hash=e.key,status='preview',group=number,metadata=details[str(e.path)],
+                                 quality_score=getattr(e,'quality_score',None),confidence=getattr(e,'quality_confidence','exactă' if e.key==items[0].key else 'orientativă')))
         except (ValueError,OSError,MediaError) as exc:
             rows.extend(dict(src=str(p),dst=str(p),status='ambiguous',reason=str(exc),group=number) for p in paths)
     state=Path(state)
@@ -62,6 +65,26 @@ def apply(plan,state,ctx):
         if src.stem.split('_')[0].lower()!=dst.stem.split('_')[0].lower():raise ValueError('Grup diferit')
     if len({r['src'] for r in rows})!=len(rows) or len({r['dst'] for r in rows})!=len(rows):raise ValueError('Destinație ambiguă')
     changes=[r for r in rows if r['status']=='preview' and r['src']!=r['dst']]
+    def save():
+        temporary=plan.with_suffix('.json.tmp')
+        with temporary.open('w',encoding='utf-8') as stream:
+            json.dump(rows,stream,ensure_ascii=False,indent=2)
+            stream.flush()
+            import os
+            os.fsync(stream.fileno())
+        temporary.replace(plan)
+    if any(r.get('temp') for r in changes):
+        with move_lock,Journal(Path(state)/'journal.sqlite3') as journal:
+            journal.reconcile(ctx)
+            temporary={r['temp'] for r in changes if r.get('temp')}
+            ops=[row[0] for row in journal.db.execute("SELECT id,src,dst FROM operations WHERE state='confirmed' ORDER BY id DESC")
+                 if row[1] in temporary or row[2] in temporary]
+            for op in ops:journal.undo(ctx,op)
+        for r in changes:
+            if digest(r['src'],ctx)!=r['hash']:raise ValueError('Recuperare neconfirmată')
+            r['identity']=identity(r['src'])
+            r.pop('temp',None)
+        save()
     sources={r['src'] for r in rows}
     for r in changes:
         if identity(r['src'])!=r['identity'] or digest(r['src'],ctx)!=r['hash']:raise ValueError('Sursă schimbată')
@@ -72,16 +95,22 @@ def apply(plan,state,ctx):
         try:
             for r in changes:
                 temp=Path(r['src']).with_name('.mt-reclass-'+uuid.uuid4().hex+Path(r['src']).suffix)
-                ops.append(journal.move(r['src'],temp,ctx,expected=r['identity']))
                 r['temp']=str(temp)
+                save()
+                ops.append(journal.move(r['src'],temp,ctx,expected=r['identity']))
             for r in changes:
                 ops.append(journal.move(r['temp'],r['dst'],ctx,expected=identity(r['temp'])))
                 if digest(r['dst'],ctx)!=r['hash']:raise ValueError('Conținut schimbat după mutare')
+            for r in changes:
+                r['status']='applied'
+            save()
             return f'{len(changes)} nume corectate'
         except BaseException:
             from threading import Event
             from .jobs import Context
             restore=Context(Event(),lambda *_:None,ctx.profile)
             for op in reversed(ops):journal.undo(restore,op)
+            for r in changes:r.pop('temp',None)
+            save()
             raise
 

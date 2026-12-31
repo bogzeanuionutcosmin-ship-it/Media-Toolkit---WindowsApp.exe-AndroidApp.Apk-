@@ -609,11 +609,8 @@ class App(tk.Tk):
             def apply_reclass():
                 plan=filedialog.askopenfilename(parent=self,initialdir=self.state_dir,filetypes=[('Reclasificare','reclassify-*.json')])
                 if not plan:return
-                import os
-                os.startfile(plan)
-                if messagebox.askyesno('Aplică reclasificarea','Aplic numele recomandate din plan? Operațiile au Undo.'):
-                    from .reclassify import apply
-                    self.submit('Reclasificare',lambda ctx:apply(Path(plan),self.state_dir,ctx))
+                from .reclassify_view import show
+                show(self,Path(plan))
             ttk.Button(self.body,text='Previzualizează / aplică reclasificare',command=apply_reclass).pack(anchor='w')
         def journals():
             import os

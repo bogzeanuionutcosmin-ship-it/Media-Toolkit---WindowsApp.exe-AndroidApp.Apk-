@@ -23,7 +23,7 @@ def winner(items,ctx):
     if len({e.key for e in items})==1 and best.key:return best
     start=max(e.origin for e in items)
     end=min(e.origin+e.rank[0] for e in items)
-    if end<=start:return best
+    if end<=start:raise MediaError('Porțiune comună absentă')
     scores=[[] for e in items]
     for fraction in (.2,.35,.5,.65,.8):
         time=start+fraction*(end-start)
@@ -39,6 +39,9 @@ def winner(items,ctx):
             for series,value in zip(scores,values):series.append(value/max(values))
     if len(scores[0])<3:raise MediaError('Calitate vizuală incertă · prea puține cadre comparabile')
     estimates=list(map(median,scores))
+    for entry,score in zip(items,estimates):
+        entry.quality_score=round(score*100,3)
+        entry.quality_confidence='orientativă'
     equal=[e for e,value in zip(items,estimates) if value>=max(estimates)-.04]
     if len(equal)==1:return equal[0]
     from .quality_metadata import metadata,choose_equal
