@@ -3,6 +3,11 @@ import sys
 
 
 def main(args=None):
+    import sys
+    if (sys.argv[1:] if args is None else args)==['--verify-video-session']:
+        from .decode_session import Session
+        import av
+        return 0 if av.filter.Graph() and Session else 1
     args=list(sys.argv[1:] if args is None else args)
     if args==['--check-photo-models']:
         from .photo_search import Faces,np

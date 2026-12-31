@@ -1,6 +1,20 @@
 """Only reuse complete, checksummed intervals on the same sampling grid."""
 from pathlib import Path
-import tempfile,hashlib,os
+import tempfile,hashlib,os,shutil
+from threading import Lock
+
+
+_lock=Lock()
+_used={}
+
+
+def reserve(directory,size):
+    with _lock:
+        if directory not in _used:
+            _used[directory]=sum(p.stat().st_size for p in directory.glob('*.frames') if p.is_file())
+        if _used[directory]+size>2*1024**3 or shutil.disk_usage(directory).free<2*1024**3:return False
+        _used[directory]+=size
+        return True
 
 def location(base,start,length,rate):
     return base.with_suffix(f'.{start}-{length}-{rate}.frames')
@@ -22,7 +36,7 @@ def write_window(base,start,length,rate,raw):
     if len(raw)!=2187*length*rate:return
     tmp=None
     try:
-        if not base.parent.is_dir():return
+        if not base.parent.is_dir() or not reserve(base.parent,len(raw)+32):return
         with tempfile.NamedTemporaryFile(dir=base.parent,delete=False) as out:
             tmp=Path(out.name)
             out.write(hashlib.sha256(raw).digest())

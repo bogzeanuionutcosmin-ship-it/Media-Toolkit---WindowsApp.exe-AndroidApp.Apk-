@@ -571,8 +571,11 @@ class App(tk.Tk):
             ('Fișiere simultan · live',parallel,('Auto','1','2','4','6','8')))):
             ttk.Label(controls,text=title).grid(row=0,column=column,sticky='w')
             ttk.Combobox(controls,textvariable=var,state='readonly',values=choices,width=20).grid(row=1,column=column,padx=(0,12))
+        multi_rate=tk.BooleanVar(value=False)
         if photo:
             ttk.Checkbutton(self.body,text='Include chipuri similare la Probabile',variable=faces).pack(anchor='w')
+        else:
+            ttk.Checkbutton(self.body,text='Pregătește și vitezele mai rapide în aceeași trecere (PyAV pe H.264 compatibil, consum suplimentar la prima rulare)',variable=multi_rate).pack(anchor='w')
         ttk.Label(self.body,text=('Probabile include scene similare. Asemănarea unui chip nu confirmă identitatea.' if photo else
             'Parțială Rapid verifică ferestre scurte și poate rata fragmente. Mediu și Lent verifică mai multe cadre. _a = imagine · _b = durată · _ab = ambele.'),
             wraplength=680).pack(anchor='w',pady=5)
@@ -581,9 +584,11 @@ class App(tk.Tk):
             src=source.get().strip()
             if not src:messagebox.showwarning(name,'Alege sursa.');return
             selected,pace,rec,include=mode.get(),speed.get(),recursive.get(),faces.get()
+            shared=multi_rate.get()
             def run(ctx):
                 from .live_scan import scan
                 ctx.recursive_scan=rec
+                ctx.multi_rate=shared
                 return scan(Path(src),self.state_dir,'photo' if photo else 'video',selected,pace,lambda:limit[0],ctx,include)
             self.scan_job(name,src,run)
         ttk.Button(self.body,text='Start',style='Primary.TButton',command=start).pack(anchor='w',pady=8)

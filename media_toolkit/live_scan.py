@@ -377,8 +377,9 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                 duration=int(frames.strip())/meta['fps']
             if not duration or not math.isfinite(duration) or duration<=0:raise ValueError('Durată necunoscută')
             cache=memory_path(memory,path,before,'windows-v1','shared') if shutil.disk_usage(memory).free>2*1024**3 else None
+            multi=getattr(ctx,'multi_rate',False) and speed!='Rapid'
             try:data=film(path,duration,speed,mode=='Totală',reader,update,cache,
-                          0<pixels<=320*240 and (speed=='Rapid' or pixels<=176*144))
+                          0<pixels and ((pixels<=320*240 and speed=='Rapid' and mode=='Parțială') or multi))
             except MediaError as exc:
                 if not any(s in str(exc).lower() for s in ('segment nedecodat','invalid data','header damaged','decoding error')):raise
                 return via_mp4(path,before,key,size,speed,mode,reader,update,exc)

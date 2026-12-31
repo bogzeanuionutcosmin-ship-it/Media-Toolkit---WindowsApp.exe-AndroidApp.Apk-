@@ -12,6 +12,7 @@ class Session:
             self.video=self.container.streams.video[0]
             stream=self.video
             if (stream.codec_context.name!='h264' or stream.start_time!=0 or self.container.start_time!=0 or
+                stream.width>3840 or stream.height>2160 or stream.average_rate and stream.average_rate>60 or
                 stream.pix_fmt!='yuv420p' or len(self.container.streams.video)!=1 or
                 not stream.average_rate or stream.average_rate!=stream.base_rate or
                 not stream.frames or not stream.duration or
