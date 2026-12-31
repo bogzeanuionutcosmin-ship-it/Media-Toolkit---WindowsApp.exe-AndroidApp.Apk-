@@ -579,16 +579,20 @@ class App(tk.Tk):
         ttk.Label(self.body,text=('Probabile include scene similare. Asemănarea unui chip nu confirmă identitatea.' if photo else
             'Parțială Rapid verifică ferestre scurte și poate rata fragmente. Mediu și Lent verifică mai multe cadre. _a = imagine · _b = durată · _ab = ambele.'),
             wraplength=680).pack(anchor='w',pady=5)
-        ttk.Label(self.body,text='Start mută imediat toate exemplarele găsite în foldere separate. Fișierele unice rămân pe loc. Undo inversează câte o mutare.',wraplength=680).pack(anchor='w')
+        preview=tk.BooleanVar(value=not photo)
+        ttk.Checkbutton(self.body,text='Simulare fără mutări · perechile apar în jurnal',variable=preview).pack(anchor='w')
+        ttk.Label(self.body,text='Cu simularea debifată, Start mută duplicatele și fișierele confirmate corupte. Undo inversează câte o mutare.',wraplength=680).pack(anchor='w')
         def start():
             src=source.get().strip()
             if not src:messagebox.showwarning(name,'Alege sursa.');return
             selected,pace,rec,include=mode.get(),speed.get(),recursive.get(),faces.get()
             shared=multi_rate.get()
+            dry=preview.get()
             def run(ctx):
                 from .live_scan import scan
                 ctx.recursive_scan=rec
                 ctx.multi_rate=shared
+                ctx.preview_only=dry
                 return scan(Path(src),self.state_dir,'photo' if photo else 'video',selected,pace,lambda:limit[0],ctx,include)
             self.scan_job(name,src,run)
         ttk.Button(self.body,text='Start',style='Primary.TButton',command=start).pack(anchor='w',pady=8)
@@ -1451,7 +1455,8 @@ class App(tk.Tk):
         count=str(s.done)
         if s.total:
             count+=f'/{s.total} · {min(100,100*s.done/s.total):.1f}%'
-            if rate and not paused:eta=clock((s.total-s.done)/rate)
+            if rate and not paused:
+                eta='calibrare' if s.title=='Duplicate Video' and s.done<min(100,s.total) else clock((s.total-s.done)/rate)
         timing=f' · {rate:.2f}/s · rămas etapă ≈ {eta}' if active and not paused else ''
         self.working.set(f'{s.title} · {state} · {count} · scurs {clock(elapsed)}{timing} · Coada {s.pending}')
         self.detail.set(s.message)

@@ -301,7 +301,14 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
         report=Report(log,root,kind,mode,speed,chosen)
         total=index.scan(root,ctx,recursive=getattr(ctx,'recursive_scan',False),kind=kind)
         db=index.db
-        db.executescript('CREATE TABLE anchors(k INTEGER,id INTEGER,t INTEGER,v BLOB);CREATE INDEX lookup ON anchors(k);CREATE TABLE features(id INTEGER PRIMARY KEY,data BLOB);')
+        # Disposable catalog only. Avoid flushing a rollback journal per clip.
+        db.executescript('PRAGMA journal_mode=MEMORY;PRAGMA cache_size=-98304;'
+                         'CREATE TABLE anchors(k INTEGER,id INTEGER,t INTEGER,v BLOB);'
+                         'CREATE INDEX lookup ON anchors(k);CREATE TABLE features(id INTEGER PRIMARY KEY,data BLOB);')
+        preview=getattr(ctx,'preview_only',False)
+        if preview:
+            log.write('Simulare fără mutări · perechi identificate\n')
+            log.flush()
         groups=Groups(index,root,state,kind,ctx)
         sizes={r[0] for r in db.execute('SELECT size FROM media GROUP BY size HAVING COUNT(*)>1')}
         entries={};hashes={};active={};pending={}
@@ -429,7 +436,15 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             if e.key:hashes.setdefault(e.key,item)
             if other is not None:
                 if not photo and e.key and entries[other].key==e.key:e.origin=entries[other].origin
-                groups.pair(entries[other],e,folder)
+                if preview:
+                    prior=entries[other]
+                    members=prior.group or [prior]
+                    members.append(e)
+                    prior.group=e.group=members
+                    groups.found+=1
+                    log.write(f'\n{folder} · {prior.path} ↔ {e.path}\n')
+                    log.flush()
+                else:groups.pair(entries[other],e,folder)
 
         def status(force=False):
             rows=list(active.values())
@@ -481,7 +496,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     except (MediaError,ValueError,OSError) as exc:
                         errors+=1
                         stage=active.get(item,(0,'pregătire'))[1]
-                        if failed_sources.pop(item,False):
+                        if failed_sources.pop(item,False) and not preview:
                             from .media_health import structural_damage
                             from .files import available
                             src=Path(row[1])
@@ -507,7 +522,8 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     done+=1
             status(True)
             report.finish('Finalizat',done,total)
-            return f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Corupte {damaged} · Erori {errors} · Din memorie {len(reused)} · Jurnal {log.name}'
+            label='Simulare · ' if preview else ''
+            return label+f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Corupte {damaged} · Erori {errors} · Din memorie {len(reused)} · Jurnal {log.name}'
         except Cancelled:
             report.finish('Anulat',done,total)
             raise
