@@ -36,8 +36,11 @@ move_lock=Lock()
 
 def video_labels(items,ctx):
     from .visual_quality import winner
-    longest=max(items,key=lambda e:e.rank)
     quality=winner(items,ctx)
+    longest=max(items,key=lambda e:e.rank[0])
+    if longest.rank[0]-quality.rank[0]<=.5:longest=quality
+    identical=len({e.key for e in items})==1 and quality.key
+    if identical and len(items)>1:longest=next(e for e in items if e is not quality)
     rest=iter(letters(i) for i in range(2,len(items)+2))
     labels=[]
     for entry in items:

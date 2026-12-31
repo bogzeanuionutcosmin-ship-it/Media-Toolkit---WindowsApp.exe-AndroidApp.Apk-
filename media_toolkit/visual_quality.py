@@ -19,7 +19,7 @@ def detail(rgb):
 
 
 def winner(items,ctx):
-    best=max(items,key=lambda e:e.rank)
+    best=max(items,key=lambda e:e.rank[0])
     if len({e.key for e in items})==1 and best.key:return best
     start=max(e.origin for e in items)
     end=min(e.origin+e.rank[0] for e in items)
@@ -39,5 +39,9 @@ def winner(items,ctx):
             for series,value in zip(scores,values):series.append(value/max(values))
     if len(scores[0])<3:raise MediaError('Calitate vizuală incertă · prea puține cadre comparabile')
     estimates=list(map(median,scores))
-    return max((e for e,value in zip(items,estimates) if value>=max(estimates)-.04),key=lambda e:e.rank)
+    equal=[e for e,value in zip(items,estimates) if value>=max(estimates)-.04]
+    if len(equal)==1:return equal[0]
+    from .quality_metadata import metadata,choose_equal
+    meta={id(e):metadata(e.path,ctx) for e in equal}
+    return choose_equal(equal,meta)
 

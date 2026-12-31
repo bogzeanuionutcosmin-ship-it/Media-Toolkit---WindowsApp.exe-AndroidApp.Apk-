@@ -596,6 +596,25 @@ class App(tk.Tk):
                 return scan(Path(src),self.state_dir,'photo' if photo else 'video',selected,pace,lambda:limit[0],ctx,include)
             self.scan_job(name,src,run)
         ttk.Button(self.body,text='Start',style='Primary.TButton',command=start).pack(anchor='w',pady=8)
+        if not photo:
+            def reclassify():
+                folder=filedialog.askdirectory(parent=self,title='Folder duplicate existente')
+                if not folder:return
+                def work(ctx):
+                    from .reclassify import prepare
+                    plan=prepare(Path(folder),self.state_dir,ctx)
+                    return 'Previzualizare reclasificare salvată în '+str(plan)
+                self.scan_job(name,folder,work)
+            ttk.Button(self.body,text='Reclasificare duplicate existente',command=reclassify).pack(anchor='w')
+            def apply_reclass():
+                plan=filedialog.askopenfilename(parent=self,initialdir=self.state_dir,filetypes=[('Reclasificare','reclassify-*.json')])
+                if not plan:return
+                import os
+                os.startfile(plan)
+                if messagebox.askyesno('Aplică reclasificarea','Aplic numele recomandate din plan? Operațiile au Undo.'):
+                    from .reclassify import apply
+                    self.submit('Reclasificare',lambda ctx:apply(Path(plan),self.state_dir,ctx))
+            ttk.Button(self.body,text='Previzualizează / aplică reclasificare',command=apply_reclass).pack(anchor='w')
         def journals():
             import os
             logs=sorted(self.state_dir.glob('duplicate-errors-*.txt'),key=lambda p:p.stat().st_ctime,reverse=True)
