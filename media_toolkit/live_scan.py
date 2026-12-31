@@ -329,6 +329,21 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     failed_sources[row[0]]=True
                 raise
 
+        recovering=set()
+        def recover(row,path,before,key,size,update,exc):
+            recovering.add(row[0])
+            try:
+                entry=via_mp4(path,before,key,size,speed,mode,reader,update,exc)
+                try:
+                    if identity(path)!=before:raise ValueError('Sursă schimbată la recuperare')
+                    if shutil.disk_usage(memory).free>1024**3:
+                        remember(memory_path(memory,path,before,mode,speed),entry.rank,entry.data,reader)
+                    return entry
+                except BaseException:
+                    entry.data.close()
+                    raise
+            finally:recovering.discard(row[0])
+
         def inspect_row(row):
             item,name,size,mtime,_,_=row
             path=Path(name)
@@ -366,7 +381,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     meta=video_info(path,reader,probes,update)
                 except MediaError as exc:
                     if 'invalid data' not in str(exc).lower() or 'moov atom not found' in str(exc).lower():raise
-                    return via_mp4(path,before,key,size,speed,mode,reader,update,exc)
+                    return recover(row,path,before,key,size,update,exc)
             pixels=(meta['width'] or 0)*(meta['height'] or 0)
             if photo:
                 update(30,'imagine')
@@ -389,7 +404,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                           0<pixels and ((pixels<=320*240 and speed=='Rapid' and mode=='Parțială') or multi))
             except MediaError as exc:
                 if not any(s in str(exc).lower() for s in ('segment nedecodat','invalid data','header damaged','decoding error')):raise
-                return via_mp4(path,before,key,size,speed,mode,reader,update,exc)
+                return recover(row,path,before,key,size,update,exc)
             rank=(duration,pixels,meta['fps'] or 0,size/duration)
             try:
                 if identity(path)!=before:raise ValueError('Fișier schimbat la analiză')
@@ -458,6 +473,10 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
         def fill():
             nonlocal more
             requested=limit() or adaptive.choose(monotonic(),{'Economic':2,'Echilibrat':4}.get(ctx.profile.name,8))
+            if not limit() and recovering and not photo and not exact:
+                # One extra inventory/cache reader per blocked MP4 verification.
+                ceiling={'Economic':2,'Echilibrat':4}.get(ctx.profile.name,8)
+                requested=min(ceiling,requested+len(recovering))
             requested=max(1,min(8,requested))
             if requested>4:
                 free=available_memory()

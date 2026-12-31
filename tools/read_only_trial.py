@@ -3,7 +3,6 @@ from pathlib import Path
 from media_toolkit import live_scan as mod
 from media_toolkit.jobs import PROFILES
 from test_core import context
-from collections import Counter
 root=Path(sys.argv[1]).resolve(strict=True)
 state=Path(os.environ['LOCALAPPDATA'])/'MediaToolkit'
 def forbid(*args,**kw):raise AssertionError('read only')
