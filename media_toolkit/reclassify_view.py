@@ -2,7 +2,7 @@
 import json,os
 from pathlib import Path
 from tkinter import ttk,messagebox
-from .reclassify import apply
+from .reclassify import apply,undo
 
 def show(app,plan):
     rows=json.loads(Path(plan).read_text('utf-8'))
@@ -71,4 +71,5 @@ def show(app,plan):
         if messagebox.askyesno('Reclasificare','Aplic recomandările previzualizate? Estimările incerte sunt incluse numai dacă ai bifat opțiunea de verificare manuală.'):
             app.submit('Reclasificare',lambda ctx:apply(Path(plan),app.state_dir,ctx,allow_estimates=allow))
     ttk.Button(app.body,text='Aplică numele recomandate',command=confirm).pack(anchor='w')
+    ttk.Button(app.body,text='Undo întreaga reclasificare',command=lambda:app.submit('Undo reclasificare',lambda ctx:undo(Path(plan),app.state_dir,ctx))).pack(anchor='w')
 

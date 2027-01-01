@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0.dev91 — în validare
+
+- Undo global și buton dedicat pentru restaurarea întregii reclasificări.
+- Intent persistent pentru reluarea restaurării și verificării după întrerupere.
+- Compatibilitate exFAT: identitățile schimbate prin redenumire sunt reconciliate numai după dovada SHA-256 a conținutului.
+- Aceeași restaurare verificată este folosită la anularea aplicării și la recuperarea unei aplicări întrerupte.
+
 ## 0.1.0.dev90 — Windows privat validat
 
 - Memorie atomică pentru erori deterministe de decodare, legată de sursă, mod, viteză, extensie, profil și runtime.

@@ -46,7 +46,7 @@ class Recovery(unittest.TestCase):
             state,a,b,ctx,rows,plan=self.make(root)
             with Journal(state/'journal.sqlite3') as journal:
                 for i,row in enumerate(rows):
-                    tmp=root/('.mt-reclass-test'+str(i)+'.mp4')
+                    tmp=root/('.mt-reclass-'+format(i,'032x')+'.mp4')
                     row['temp']=str(tmp)
                     journal.move(row['src'],tmp,ctx,expected=row['identity'])
                 journal.move(rows[0]['temp'],rows[0]['dst'],ctx,expected=identity(rows[0]['temp']))

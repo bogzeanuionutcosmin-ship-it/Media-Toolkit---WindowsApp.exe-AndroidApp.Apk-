@@ -1319,7 +1319,8 @@ class App(tk.Tk):
         if self.sort_undo is not None:
             self.sort_undo();return
         def action(ctx):
-            with Journal(self.state_dir/'journal.sqlite3') as journal: return journal.undo(ctx)
+            from .reclassify import undo_latest
+            return undo_latest(self.state_dir,ctx)
         self.submit('Undo',action)
 
     def history(self):

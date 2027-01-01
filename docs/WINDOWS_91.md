@@ -6,3 +6,5 @@ Plan înainte de implementare. Reclasificarea folosește două redenumiri pe fi�
 
 Testez swap, Undo complet, anulare înaintea schimbărilor, conflict, întrerupere și reluare. Toate testele sunt pe fișiere de probă; nu reclasific automat colecția personală. Calitatea perceptuală extinsă, calibrarea încrederii, reluarea analizei de reclasificare și unificarea motorului vechi rămân deschise.
 
+Testarea fizică pe G (exFAT) a reprodus schimbarea identificatorului la redenumire: Undo generic refuza a doua etapă, deși conținutul era identic. Restaurarea lotului verifică acum SHA-256 pentru toate exemplarele și reface strict identitățile deja dovedite, fără relaxarea operației generice pe fișiere. Patru scenarii fizice în directoare temporare proprii pe G au trecut: swap/Undo, întrerupere înaintea confirmării în jurnal, anularea aplicării după publicare și reluarea aplicării. Nu au fost folosite sau mutate clipuri personale în aceste probe. Regresiile automate includ și simularea schimbării identificatorilor pentru CI.
+
