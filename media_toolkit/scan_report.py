@@ -38,6 +38,8 @@ def diagnose(path,error):
         return 'Durată indisponibilă','Verifică durata în MediaInfo. Dacă se redă, încearcă refacerea indexului pe o copie.'
     if 'ebml header parsing failed' in msg:
         return 'Antet WebM sau Matroska invalid','Verifică formatul și descarcă din nou o copie completă.'
+    if 'decode error rate' in msg and 'exceeds maximum' in msg:
+        return 'Rată excesivă de erori la decodare','FFmpeg nu a putut decoda suficient din flux. Verifică zona indicată cu Video Repair; nu este o eroare FFprobe. Nu forța acceptarea cadrelor deteriorate și nu înlocui originalul fără verificare.'
     if any(x in msg for x in ('header damaged','reference count overflow','no frame!','error while decoding','packet to decoder','limita diagnosticelor')):
         return 'Erori repetate la decodare','Verifică redarea în zona indicată și diagnosticul Video Repair pe o copie.'
     if 'segment nedecodat' in msg or 'invalid nal' in msg or 'partial file' in msg:
@@ -53,7 +55,8 @@ class Report:
     def __init__(self,log,root,kind,mode,speed,limit):
         self.log=log
         self.counts=Counter()
-        self.log.write(f'MediaToolkit 75 · {datetime.now():%d.%m.%Y %H:%M:%S}\nFolder {root}\n{kind} · {mode} · {speed} · simultan la pornire {limit()}\n')
+        from . import __version__
+        self.log.write(f'MediaToolkit {__version__} · {datetime.now():%d.%m.%Y %H:%M:%S}\nFolder {root}\n{kind} · {mode} · {speed} · simultan la pornire {limit()}\n')
         self.log.flush()
 
     def record(self,path,stage,error):

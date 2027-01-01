@@ -14,7 +14,7 @@ class Rename(unittest.TestCase):
    a,b=root/'Video148_ab.mp4',root/'Video148_c.mp4'
    a.write_bytes(b'old low');b.write_bytes(b'old high')
    ctx=context()
-   rows=[dict(src=str(x),dst=str(y),identity=identity(x),hash=digest(x,ctx),status='preview') for x,y in [(a,b),(b,a)]]
+   rows=[dict(src=str(x),dst=str(y),identity=identity(x),hash=digest(x,ctx),status='preview',confidence='exactă') for x,y in [(a,b),(b,a)]]
    plan=state/('reclassify-'+'a'*32+'.json')
    plan.write_text(json.dumps(rows))
    apply(plan,state,ctx)
@@ -29,7 +29,7 @@ class Rename(unittest.TestCase):
    a,b=root/'Video1_a.mp4',root/'Video1_b.mp4'
    a.write_bytes(b'a');b.write_bytes(b'b')
    ctx=context();plan=state/('reclassify-'+'b'*32+'.json')
-   plan.write_text(json.dumps([dict(src=str(a),dst=str(b),identity=identity(a),hash=digest(a,ctx),status='preview')]))
+   plan.write_text(json.dumps([dict(src=str(a),dst=str(b),identity=identity(a),hash=digest(a,ctx),status='preview',confidence='exactă')]))
    with self.assertRaises(FileExistsError):apply(plan,state,ctx)
    self.assertEqual(a.read_bytes(),b'a')
 

@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.1.0.dev88 — Windows privat
+
+- Grupurile video mari rezervă sufixele a, b și ab fără coliziuni.
+- Previzualizare extinsă a reclasificării: dimensiune, proveniența bitrate-ului, claritate, zgomot, blocuri și filtre.
+- Memorie locală versionată pentru măsurătorile cadrelor; scorurile vechi nu sunt reutilizate.
+- Cadrele aproape negre sau fără detalii nu decid clasamentul.
+- Bitrate video estimat din pachete când fluxul nu declară bitrate, cu proveniență explicită și fără a-l trata drept măsurătoare certă.
+- Aplicarea estimărilor vizuale din reclasificare cere verificare manuală explicită.
+- Recuperare și Undo pentru redenumiri în două faze; verificare SHA-256 înainte și după.
+- Diagnostic distinct pentru rata excesivă de erori FFmpeg la decodare.
+- Verificare decodată suplimentară la remux când amprentele pachetelor diferă.
+- CI cu dependențe media explicite și FFmpeg Full 9.0.2, conform runtime-ului privat validat.
+
+Misiunea completă de evaluare perceptuală rămâne în dezvoltare. Scorurile fără original de referință sunt estimări.
+

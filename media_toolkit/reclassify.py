@@ -8,6 +8,7 @@ from .quality_metadata import metadata
 from .engine import MediaError
 
 def prepare(root,state,ctx):
+    ctx.quality_cache=Path(state)/'quality-v4'
     root=Path(root).absolute()
     direct_directory_identity(root)
     groups={}
@@ -33,6 +34,8 @@ def prepare(root,state,ctx):
             for p in paths:
                 before=identity(p)
                 info=metadata(p,ctx)
+                if not info['duration'] or not info['video'].get('width') or not info['video'].get('height'):
+                    raise MediaError('Metadate video incomplete; verificare manuală necesară')
                 details[str(p)]=info
                 v=info['video']
                 key=digest(p,ctx)
@@ -44,7 +47,9 @@ def prepare(root,state,ctx):
             for e,label in zip(items,labels):
                 dest=e.path.with_name(f'Video{number}_{label}{e.path.suffix}')
                 rows.append(dict(src=str(e.path),dst=str(dest),identity=e.before,hash=e.key,status='preview',group=number,metadata=details[str(e.path)],
-                                 quality_score=getattr(e,'quality_score',None),confidence=getattr(e,'quality_confidence','exactă' if e.key==items[0].key else 'orientativă')))
+                                 quality_score=getattr(e,'quality_score',None),quality_metrics=getattr(e,'quality_metrics',{}),
+                                 reason=getattr(e,'quality_reason','Conținut identic SHA-256' if e.key==items[0].key else 'Verificare manuală necesară'),
+                                 confidence=getattr(e,'quality_confidence','exactă' if e.key==items[0].key else 'orientativă')))
         except (ValueError,OSError,MediaError) as exc:
             rows.extend(dict(src=str(p),dst=str(p),status='ambiguous',reason=str(exc),group=number) for p in paths)
     state=Path(state)
@@ -53,7 +58,7 @@ def prepare(root,state,ctx):
     plan.write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding='utf-8')
     return plan
 
-def apply(plan,state,ctx):
+def apply(plan,state,ctx,*,allow_estimates=False):
     plan=Path(plan).absolute()
     if plan.parent!=Path(state).absolute() or plan.is_symlink() or not re.fullmatch('reclassify-[0-9a-f]{32}.json',plan.name):raise ValueError('Plan invalid')
     rows=json.loads(Path(plan).read_text('utf-8'))
@@ -66,13 +71,16 @@ def apply(plan,state,ctx):
     if len({r['src'] for r in rows})!=len(rows) or len({r['dst'] for r in rows})!=len(rows):raise ValueError('Destinație ambiguă')
     changes=[r for r in rows if r['status']=='preview' and r['src']!=r['dst']]
     def save():
-        temporary=plan.with_suffix('.json.tmp')
-        with temporary.open('w',encoding='utf-8') as stream:
-            json.dump(rows,stream,ensure_ascii=False,indent=2)
-            stream.flush()
-            import os
-            os.fsync(stream.fileno())
-        temporary.replace(plan)
+        import tempfile,os
+        fd,name=tempfile.mkstemp(dir=plan.parent,prefix='reclassify-save-',suffix='.tmp')
+        temporary=Path(name)
+        try:
+            with os.fdopen(fd,'w',encoding='utf-8') as stream:
+                json.dump(rows,stream,ensure_ascii=False,indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            temporary.replace(plan)
+        finally:temporary.unlink(missing_ok=True)
     if any(r.get('temp') for r in changes):
         with move_lock,Journal(Path(state)/'journal.sqlite3') as journal:
             journal.reconcile(ctx)
@@ -85,6 +93,9 @@ def apply(plan,state,ctx):
             r['identity']=identity(r['src'])
             r.pop('temp',None)
         save()
+    if not allow_estimates:
+        uncertain={(str(Path(r['src']).parent),r.get('group')) for r in rows if r.get('confidence')!='exactă'}
+        changes=[r for r in changes if (str(Path(r['src']).parent),r.get('group')) not in uncertain]
     sources={r['src'] for r in rows}
     for r in changes:
         if identity(r['src'])!=r['identity'] or digest(r['src'],ctx)!=r['hash']:raise ValueError('Sursă schimbată')

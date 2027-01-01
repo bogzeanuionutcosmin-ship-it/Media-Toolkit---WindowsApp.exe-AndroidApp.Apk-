@@ -41,7 +41,7 @@ def video_labels(items,ctx):
     if longest.rank[0]-quality.rank[0]<=.5:longest=quality
     identical=len({e.key for e in items})==1 and quality.key
     if identical and len(items)>1:longest=next(e for e in items if e is not quality)
-    rest=iter(letters(i) for i in range(2,len(items)+2))
+    rest=(label for i in range(2,len(items)+3) if (label:=letters(i))!='ab')
     others=sorted((e for e in items if e is not quality and e is not longest),
                   key=lambda e:getattr(e,'quality_score',0),reverse=True)
     remaining={id(e):next(rest) for e in others}
@@ -55,6 +55,7 @@ def video_labels(items,ctx):
 class Groups:
     def __init__(self,index,root,state,kind,ctx):
         self.root,self.state,self.ctx=root,state,ctx
+        ctx.quality_cache=Path(state)/'quality-v4'
         self.prefix='Video' if kind=='video' else 'Foto'
         self.number=existing_number(index,root,self.prefix,ctx)
         self.moved=self.found=0
@@ -138,7 +139,6 @@ def rapid_windows(duration):
 
 
 def via_mp4(path,before,key,size,speed,mode,ctx,update,cause):
-    from .thumbnail_repair import fingerprints
     with tempfile.TemporaryDirectory(prefix='mt-probe-') as tmp:
         dest=Path(tmp)/'check.mp4'
         if shutil.disk_usage(tmp).free<size+512*1024**2:raise MediaError(f'{cause} · spațiu insuficient pentru copia MP4')
@@ -146,7 +146,8 @@ def via_mp4(path,before,key,size,speed,mode,ctx,update,cause):
             update(11,'copiere fluxuri MP4')
             ffmpeg(['-xerror','-i',path,'-map','0','-c','copy','-movflags','+faststart',dest],ctx,timeout=600)
             update(12,'verific SHA-256 și decodarea MP4')
-            if fingerprints(path,ctx)!=fingerprints(dest,ctx):raise MediaError('Fluxuri diferite')
+            from .thumbnail_repair import same_streams
+            if not same_streams(path,dest,ctx):raise MediaError('Fluxuri diferite')
             meta=probe(dest,ctx)
             duration=meta['duration']
             if not duration or not math.isfinite(duration) or duration<=0:raise MediaError('Durată absentă')

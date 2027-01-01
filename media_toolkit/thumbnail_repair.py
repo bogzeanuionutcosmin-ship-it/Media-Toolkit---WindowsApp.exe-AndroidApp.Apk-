@@ -40,6 +40,20 @@ def fingerprints(path,ctx):
     return result
 
 
+def same_streams(source,target,ctx):
+    if fingerprints(source,ctx)==fingerprints(target,ctx):return True
+    # Container changes can normalize compressed packet framing. Compare all
+    # decoded visual/audio samples without frame duplication or audio loss.
+    # This slower path is used only when the compressed stream hashes differ.
+    def decoded(path):
+        result=ffmpeg(['-xerror','-i',path,'-map','0:V','-map','0:a?','-map','0:s?',
+            '-c:v','rawvideo','-fps_mode','passthrough','-c:a','pcm_f64le','-c:s','copy',
+            '-f','streamhash','-hash','sha256','pipe:1'],ctx)
+        if not result.strip():raise MediaError('Amprente decodate indisponibile')
+        return result
+    return decoded(source)==decoded(target)
+
+
 def make_candidate(source,target,ctx,cover):
     mux=MUX[source.suffix.lower()]
     args=['-xerror','-i',source]
@@ -104,7 +118,7 @@ def repair(source,before,ctx,session):
                 target.unlink()
                 continue
             ctx.progress(90,100,'verific fluxurile originale și rezultatul',force=True)
-            if layout(target,ctx,cover)!=original or fingerprints(source,ctx)!=fingerprints(target,ctx):
+            if layout(target,ctx,cover)!=original or not same_streams(source,target,ctx):
                 raise MediaError('Structura sau conținutul fluxurilor diferă')
             check=diagnose(source,ctx)
             if check.status!='healthy':raise MediaError('Originalul nu trece decodarea integrală')
