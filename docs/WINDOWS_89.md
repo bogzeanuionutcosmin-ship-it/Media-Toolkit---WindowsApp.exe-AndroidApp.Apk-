@@ -6,3 +6,5 @@ CI 53133570836 a executat 383 de teste și a semnalat trei probleme ale verific�
 
 Rămân deschise evaluarea perceptuală mai extinsă (ringing, banding, temporalitate, audio, HDR), calibrarea încrederii, reluarea integrală a unei analize de reclasificare și unificarea alegerii calității în vechiul motor de planuri. Nu declar misiunea completă finalizată.
 
+CI 53134217377: 383 teste executate, OK cu 3 teste opționale omise; compilarea a dezvăluit că hook-ul modelelor cere MT_MODELS chiar și pentru build-ul de dezvoltare fără modele. Corectez hook-ul astfel încât lipsa setării să omită numai modelele opționale. Când MT_MODELS este setat, verificarea SHA-256 și includerea modelelor/licențelor rămân obligatorii. Pachetul privat 89 include modelele verificate. Compararea bytecode-ului înghețat cu sursele a trecut pentru cele 8 module schimbate. Testul local de previzualizare confirmă cele 17 coloane și filtrele.
+
