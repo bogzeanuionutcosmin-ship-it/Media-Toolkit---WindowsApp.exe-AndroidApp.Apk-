@@ -42,6 +42,12 @@ class Cache(unittest.TestCase):
                 self.assertEqual(frame_metrics(entry,2,ctx),fake)
             with patch('media_toolkit.visual_quality.ffmpeg',side_effect=AssertionError('cache miss')):
                 self.assertEqual(frame_metrics(entry,2,ctx),fake)
+            target=next(ctx.quality_cache.glob('*.json'))
+            for metrics,version in [(dict(fake,noise='broken'),4),(dict(fake,score=float('nan')),4),(fake,3)]:
+                target.write_text(json.dumps(dict(version=version,metrics=metrics)))
+                with patch('media_toolkit.visual_quality.ffmpeg',return_value=bytes(640*360*3)) as decoder,patch('media_toolkit.visual_quality.measurements',return_value=fake):
+                    self.assertEqual(frame_metrics(entry,2,ctx),fake)
+                    decoder.assert_called_once()
             p.write_bytes(b'changed source')
             with self.assertRaises(MediaError):frame_metrics(entry,2,ctx)
 

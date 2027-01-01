@@ -54,7 +54,7 @@ class Repair72(unittest.TestCase):
         from unittest.mock import patch
         session=Mock()
         session.probe.side_effect=[self.miss,self.miss,self.ok]
-        with patch('media_toolkit.thumbnail_repair.fingerprints',side_effect=[b'first',b'second']):
+        with patch('media_toolkit.thumbnail_repair.same_streams',return_value=False):
             result=fix_one(self.p,None,self.root,self.ctx,session=session)
         self.assertEqual(result.status,'unfixed')
         self.assertIn('diferă',result.detail)

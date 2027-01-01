@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0.dev89 — Windows privat
+
+- Verificare strictă a valorilor din cache-ul de măsurători vizuale; JSON invalid, NaN și versiuni vechi determină recalcularea.
+- Corectarea testelor de integrare pentru căi Windows scurte/lungi, modele opționale de chipuri și noua verificare a fluxurilor decodate. Testele de respingere a fluxurilor modificate rămân active.
+
 ## 0.1.0.dev88 — Windows privat
 
 - Grupurile video mari rezervă sufixele a, b și ab fără coliziuni.

@@ -53,7 +53,7 @@ class Live(unittest.TestCase):
         img[50:100,100:160]=0
         cv2.imwrite(str(self.root/'b.png'),img)
         before=sorted(p.read_bytes() for p in self.root.iterdir())
-        scan(self.root,self.state,'photo','Probabile','Mediu',lambda:2,self.ctx)
+        scan(self.root,self.state,'photo','Probabile','Mediu',lambda:2,self.ctx,faces=False)
         self.assertEqual(before,sorted(p.read_bytes() for p in (self.root/'Duplicate probabile').iterdir()))
 
     def setUp(self):

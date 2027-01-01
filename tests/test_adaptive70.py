@@ -41,7 +41,7 @@ class Adaptive(unittest.TestCase):
                 for frame in frames:
                     self.assertFalse(frame['error'])
                     expected=float(Path(next(p for p in row[1:3] if p!=str(a))).stem)
-                    self.assertAlmostEqual(frame['position'],expected if frame['path']==str(a) else 0,delta=0.5)
+                    self.assertAlmostEqual(frame['position'],expected if Path(frame['path']).resolve()==a.resolve() else 0,delta=0.5)
             self.assertEqual(len(list(root.iterdir())),3)
 
     @unittest.skipUnless(os.environ.get('MT_MODELS') and shutil.which('ffmpeg'),'local models')

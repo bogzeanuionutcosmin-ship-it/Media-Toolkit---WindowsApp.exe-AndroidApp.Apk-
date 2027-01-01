@@ -27,7 +27,7 @@ def detail(rgb):
 
 def frame_metrics(entry,time,ctx):
     from pathlib import Path
-    import json,os,uuid,hashlib
+    import json,os,uuid,hashlib,math
     from .files import identity
     from .engine import find_tool
     from .video_memory import memory_path
@@ -45,6 +45,9 @@ def frame_metrics(entry,time,ctx):
         try:
             data=json.loads(target.read_text('utf-8'))
             if (data.get('version')==4 and set(data['metrics'])=={'score','clarity','noise','blocking','usable'}
+                and type(data['metrics']['usable']) is bool
+                and all(isinstance(data['metrics'][k],(int,float)) and math.isfinite(data['metrics'][k]) and data['metrics'][k]>=0
+                        for k in ('score','clarity','noise','blocking'))
                 and identity(entry.path)==before):
                 return data['metrics']
         except (OSError,ValueError,KeyError,TypeError):pass
