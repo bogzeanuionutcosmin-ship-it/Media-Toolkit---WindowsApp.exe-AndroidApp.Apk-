@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0.dev90 — în validare
+## 0.1.0.dev90 — Windows privat validat
 
 - Memorie atomică pentru erori deterministe de decodare, legată de sursă, mod, viteză, extensie, profil și runtime.
 - Opțiune de reîncercare a erorilor memorate; accesul refuzat, timeout-urile și problemele de disc se reîncearcă.
