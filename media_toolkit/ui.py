@@ -580,6 +580,9 @@ class App(tk.Tk):
             'Parțială Rapid verifică ferestre scurte și poate rata fragmente. Mediu și Lent verifică mai multe cadre. _a = imagine · _b = durată · _ab = ambele.'),
             wraplength=680).pack(anchor='w',pady=5)
         preview=tk.BooleanVar(value=not photo)
+        retry_errors=tk.BooleanVar(value=False)
+        if not photo:
+            ttk.Checkbutton(self.body,text='Reîncearcă fișierele cu erori de decodare memorate',variable=retry_errors).pack(anchor='w')
         ttk.Checkbutton(self.body,text='Simulare fără mutări · perechile apar în jurnal',variable=preview).pack(anchor='w')
         ttk.Label(self.body,text='Cu simularea debifată, Start mută duplicatele și fișierele confirmate corupte. Undo inversează câte o mutare.',wraplength=680).pack(anchor='w')
         def start():
@@ -588,11 +591,13 @@ class App(tk.Tk):
             selected,pace,rec,include=mode.get(),speed.get(),recursive.get(),faces.get()
             shared=multi_rate.get()
             dry=preview.get()
+            retry=retry_errors.get()
             def run(ctx):
                 from .live_scan import scan
                 ctx.recursive_scan=rec
                 ctx.multi_rate=shared
                 ctx.preview_only=dry
+                ctx.retry_errors=retry
                 return scan(Path(src),self.state_dir,'photo' if photo else 'video',selected,pace,lambda:limit[0],ctx,include)
             self.scan_job(name,src,run)
         ttk.Button(self.body,text='Start',style='Primary.TButton',command=start).pack(anchor='w',pady=8)

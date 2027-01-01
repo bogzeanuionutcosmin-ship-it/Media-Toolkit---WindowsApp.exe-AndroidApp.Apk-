@@ -8,3 +8,5 @@ Testez invalidarea, excluderea erorilor tranzitorii, scrierea întreruptă, reî
 
 Misiunea de calitate continuă separat: rămân de extins indicatorii și calibrarea încrederii, reluarea analizei de reclasificare și unificarea vechiului motor de planuri. Nu aplic reclasificări orientative colecției personale.
 
+Implementat și testat local: 5 teste de memorie/integrare, 2 de interfață/candidați și 7 regresii live au trecut. Invalidarea include extensia și condițiile de decodare, inclusiv bugetul de fire și traseul PyAV. Un test pe două copii locale (discul C, provenite din fișiere cu erori) a durat 0,969 s inițial și 0,047 s la reluare; ambele erori sunt afișate și la reluare, cu mesajele originale. SHA-256 al copiilor a rămas identic, zero mutări. Acesta nu este un benchmark al întregului disc G.
+

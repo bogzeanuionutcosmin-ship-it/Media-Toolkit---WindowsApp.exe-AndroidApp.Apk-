@@ -8,3 +8,5 @@ Rămân deschise evaluarea perceptuală mai extinsă (ringing, banding, temporal
 
 CI 53134217377: 383 teste executate, OK cu 3 teste opționale omise; compilarea a dezvăluit că hook-ul modelelor cere MT_MODELS chiar și pentru build-ul de dezvoltare fără modele. Corectez hook-ul astfel încât lipsa setării să omită numai modelele opționale. Când MT_MODELS este setat, verificarea SHA-256 și includerea modelelor/licențelor rămân obligatorii. Pachetul privat 89 include modelele verificate. Compararea bytecode-ului înghețat cu sursele a trecut pentru cele 8 module schimbate. Testul local de previzualizare confirmă cele 17 coloane și filtrele.
 
+CI 53134783221: succes complet, inclusiv cele două etape de build și runtime privat. Executabilul local are manifest strict cu 1372 de fișiere; doctor, acceptanță, pornire/închidere GUI și sesiune PyAV cu PATH limitat la System32 au trecut. Nu au fost publicate executabile.
+

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0.dev90 — în validare
+
+- Memorie atomică pentru erori deterministe de decodare, legată de sursă, mod, viteză, extensie, profil și runtime.
+- Opțiune de reîncercare a erorilor memorate; accesul refuzat, timeout-urile și problemele de disc se reîncearcă.
+- Mesajul original și data diagnosticului sunt păstrate în jurnal; contor separat pentru erori memorate.
+- O analiză reușită elimină eroarea memorată. Fișierele corecte continuă să refolosească semnăturile existente.
+
 ## 0.1.0.dev89 — Windows privat
 
 - Verificare strictă a valorilor din cache-ul de măsurători vizuale; JSON invalid, NaN și versiuni vechi determină recalcularea.

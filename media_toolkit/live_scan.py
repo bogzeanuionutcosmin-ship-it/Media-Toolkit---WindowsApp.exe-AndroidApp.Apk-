@@ -11,6 +11,7 @@ from .resources import available_memory
 from threading import Lock
 from .catalog import Catalog
 from .scan_report import Report
+from .failure_memory import FailureMemory,CachedFailure
 from .fast_metadata import video_info
 from .duplicates import existing_number,letters
 from .files import Journal,identity,direct_directory_identity
@@ -303,6 +304,9 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
     reader=Reader(ctx,stop,chosen)
     state.mkdir(parents=True,exist_ok=True)
     memory=state/'video-memory-v1'
+    error_memory=FailureMemory(state)
+    failure_targets={}
+    remembered_errors=set()
     if not photo and not exact:memory.mkdir(exist_ok=True)
     with Catalog(state) as index,tempfile.NamedTemporaryFile(mode='w',encoding='utf-8-sig',prefix='duplicate-errors-',suffix='.txt',dir=state,delete=False) as log:
         report=Report(log,root,kind,mode,speed,chosen)
@@ -380,6 +384,13 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     reused.add(item)
                     update(94,'din memorie · așteaptă compararea')
                     return Entry(path,before,key,*cached)
+                failure_target=error_memory.target(target,[path.suffix.lower(),reader.profile.threads,getattr(ctx,'multi_rate',False)])
+                failure_targets[item]=(failure_target,before)
+                if not getattr(ctx,'retry_errors',True):
+                    previous_error=error_memory.recall(failure_target)
+                    if previous_error:
+                        update(8,'eroare memorată · mesajul original este în jurnal')
+                        raise previous_error
             update(10,'metadate')
             if photo:
                 meta=probe(path,reader)
@@ -473,7 +484,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             ctx.file_rows=tuple(rows)
             ctx.file_percent=rows[0][0] if rows else 100
             auto=f' · Auto {adaptive.level}' if not limit() else ''
-            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Din memorie {len(reused)} · Active {len(rows)}'+auto,force=force)
+            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Erori memorate {len(remembered_errors)} · Din memorie {len(reused)} · Active {len(rows)}'+auto,force=force)
         rows=iter(index.rows(kind))
         pool=ThreadPoolExecutor(max_workers=8)
         more=True
@@ -514,6 +525,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     try:
                         e=future.result()
                         if e:
+                            error_memory.forget(failure_targets.get(item,(None,None))[0])
                             if not limit() and item not in reused:
                                 adaptive.observe(min(60,e.rank[0]) if not photo and not exact else 1)
                             active[item]=(95,e.path.name+' · comparare')
@@ -522,6 +534,15 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     except (MediaError,ValueError,OSError) as exc:
                         errors+=1
                         stage=active.get(item,(0,'pregătire'))[1]
+                        if isinstance(exc,CachedFailure):
+                            remembered_errors.add(item)
+                            from datetime import datetime
+                            stage+=f' · diagnostic memorat la {datetime.fromtimestamp(exc.created):%Y-%m-%d %H:%M:%S}'
+                        elif e is None and item in failure_targets:
+                            try:
+                                target,expected=failure_targets[item]
+                                if identity(Path(row[1]))==expected:error_memory.remember(target,exc)
+                            except (OSError,ValueError):pass
                         if failed_sources.pop(item,False) and not preview:
                             from .media_health import structural_damage
                             from .files import available
@@ -545,11 +566,12 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                             if hasattr(e.data,'close'):e.data.close()
                             e.data=None
                         active.pop(item,None)
+                        failure_targets.pop(item,None)
                     done+=1
             status(True)
             report.finish('Finalizat',done,total)
             label='Simulare · ' if preview else ''
-            return label+f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Corupte {damaged} · Erori {errors} · Din memorie {len(reused)} · Jurnal {log.name}'
+            return label+f'Analizate {done} · Duplicate {groups.found} · Fișiere mutate {groups.moved} · Corupte {damaged} · Erori {errors} · Erori memorate {len(remembered_errors)} · Din memorie {len(reused)} · Jurnal {log.name}'
         except Cancelled:
             report.finish('Anulat',done,total)
             raise

@@ -10,6 +10,7 @@ mod.Journal=forbid
 mod.Groups.pair=forbid
 ctx=context()
 ctx.preview_only=True
+ctx.retry_errors=False
 ctx.profile=PROFILES['Maxim']
 start=time.monotonic()
 last=0
