@@ -13,6 +13,18 @@ from .files import Journal,available,identity
 CORRUPT=re.compile(r'packet corrupt|corrupt decoded frame|invalid nal unit size|corrupt input packet|corrupted macroblock',re.I)
 
 
+def unreadable_media(error):
+    """Content failure eligible for owner-requested review, not a corruption verdict."""
+    if not isinstance(error,MediaError):return False
+    msg=str(error).lower()
+    if any(t in msg for t in ('timp maxim','timeout','permission','access denied','winerror',
+        'no such file','no space','spațiu insuficient','input/output','instalează ffmpeg',
+        'decoder not found','unknown decoder','decoding requested, but no decoder')):return False
+    return any(t in msg for t in ('moov atom not found','invalid data found when processing input',
+        'decode error rate','segment nedecodat','ebml header parsing failed',
+        'invalid nal unit size','corrupted macroblock'))
+
+
 @dataclass
 class Diagnosis:
     status:str

@@ -2,10 +2,17 @@
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
 from .thumbnail_diagnostics import explain_missing
 
 def diagnose(path,error):
     msg=str(error).lower()
+    if 'porțiune comună absentă' in msg:
+        return 'Grup fără interval comun tuturor membrilor','Fragmentele pot aparține aceluiași clip lung, fără suprapunere între ele. Necesită revizuirea grupului; aceasta nu dovedește corupția fișierului.'
+    if 'calitate vizuală incertă' in msg:
+        return 'Calitate neconcludentă','Sunt prea puține cadre comparabile pentru alegerea sigură a liderului. Păstrează clipul și compară manual; nu este o dovadă de corupție.'
+    if 'non-monotonic dts' in msg:
+        return 'Timestampuri neordonate · remux refuzat','Refacerea containerului a eșuat. Păstrează originalul pentru diagnostic și verifică sincronizarea; nu forța acceptarea unei copii neverificate.'
     code=getattr(error,'winerror',None)
     if code in (32,33) or 'winerror 32' in msg:
         return 'Fișier blocat','Închide playerul sau aplicația care folosește clipul și reia scanarea.'
@@ -53,6 +60,7 @@ def diagnose(path,error):
 
 class Report:
     def __init__(self,log,root,kind,mode,speed,limit):
+        self.started=monotonic()
         self.log=log
         self.counts=Counter()
         from . import __version__
@@ -71,6 +79,7 @@ class Report:
         self.log.flush()
 
     def finish(self,state,done,total):
+        self.log.write(f'\nDurată măsurată: {monotonic()-self.started:.3f} secunde\n')
         self.log.write(f'\n{state} · {done}/{total} procesate · {sum(self.counts.values())} erori\n')
         for reason,count in self.counts.most_common():
             self.log.write(f'{count} × {reason}\n')

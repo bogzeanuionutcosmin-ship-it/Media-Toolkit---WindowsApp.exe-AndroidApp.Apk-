@@ -584,7 +584,7 @@ class App(tk.Tk):
         if not photo:
             ttk.Checkbutton(self.body,text='Reîncearcă fișierele cu erori de decodare memorate',variable=retry_errors).pack(anchor='w')
         ttk.Checkbutton(self.body,text='Simulare fără mutări · perechile apar în jurnal',variable=preview).pack(anchor='w')
-        ttk.Label(self.body,text='Cu simularea debifată, Start mută duplicatele și fișierele confirmate corupte. Undo inversează câte o mutare.',wraplength=680).pack(anchor='w')
+        ttk.Label(self.body,text='Fără simulare: mută duplicatele și media neprocesabilă în Corupte, cu diagnostic separat. Erorile de acces, disc și timeout rămân pe loc.',wraplength=680).pack(anchor='w')
         def start():
             src=source.get().strip()
             if not src:messagebox.showwarning(name,'Alege sursa.');return
@@ -598,6 +598,7 @@ class App(tk.Tk):
                 ctx.multi_rate=shared
                 ctx.preview_only=dry
                 ctx.retry_errors=retry
+                ctx.quarantine_unreadable=True
                 return scan(Path(src),self.state_dir,'photo' if photo else 'video',selected,pace,lambda:limit[0],ctx,include)
             self.scan_job(name,src,run)
         ttk.Button(self.body,text='Start',style='Primary.TButton',command=start).pack(anchor='w',pady=8)
@@ -1478,7 +1479,8 @@ class App(tk.Tk):
         if s.total:
             count+=f'/{s.total} · {min(100,100*s.done/s.total):.1f}%'
             if rate and not paused:
-                eta='calibrare' if s.title=='Duplicate Video' and s.done<min(100,s.total) else clock((s.total-s.done)/rate)
+                eta=clock((s.total-s.done)/rate)
+                if s.title=='Duplicate Video' and s.done<min(100,s.total):eta+=' (provizoriu)'
         timing=f' · {rate:.2f}/s · rămas etapă ≈ {eta}' if active and not paused else ''
         self.working.set(f'{s.title} · {state} · {count} · scurs {clock(elapsed)}{timing} · Coada {s.pending}')
         self.detail.set(s.message)

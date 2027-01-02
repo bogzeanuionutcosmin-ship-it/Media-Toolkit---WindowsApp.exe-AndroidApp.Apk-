@@ -10,3 +10,9 @@ Solicitările din testarea proprietarului au prioritate. Plan înainte de implem
 
 Validez echivalența eșantioanelor multi-rate, reutilizarea fără decodare, invalidarea după editare, reluarea după mutare, cache-ul perechilor și clasificarea erorilor. Testele personale rămân locale și fără mutări independente de scanarea pornită de proprietar.
 
+Jurnalul rulării 90 încheiate la 02.01.2027 02:34:48: 11518 procesate, 979 erori, aproximativ 5h44. Distribuție: 454 refuzuri din cauza ratei de erori, 218 indicii de MP4 trunchiat, 178 antete necunoscute/moov absent, 64 decodări incomplete, 28 decodări repetat eronate, 14 moov absent, 8 antete WebM invalide, 6 date nevalide, 6 alte probleme și 3 durate lipsă. Zero mențiuni de carantină; 106 remuxări refuzate. Dintre cele șase probleme neclasificate, patru sunt lipsa unui interval comun întregului grup, una calitate neconcludentă și una FFprobe cod 1. Acestea nu dovedesc corupția clipului curent.
+
+Teste locale trecute: totală către toate cele șase combinații mod/viteză fără decodare suplimentară, redenumire și invalidare la editare; egalitate binară între semnăturile multi-rate și extragerile independente, inclusiv intervale parțiale suprapuse; cache perechi și carantină selectivă; regresiile live, memorie și calitate. Traseul experimental de cadre PyAV a egalat probele sintetice, dar NU a egalat un clip real și a avut 1,032s față de 0,250s CLI la prima probă. Este dezactivat implicit în aplicație. FFmpeg rămâne autoritatea pentru cadre; accelerarea activă vine din memorare și eliminarea recalculelor, nu din acceptarea unor imagini diferite.
+
+Nu este încă o versiune instalată. Desktop rămâne pe pachetul 90 până la verificarea CI și a noului executabil. Sunt necesare încă benchmarkul complet fără mutări și validarea finală a pachetului. Misiunea perceptuală extinsă rămâne deschisă.
+

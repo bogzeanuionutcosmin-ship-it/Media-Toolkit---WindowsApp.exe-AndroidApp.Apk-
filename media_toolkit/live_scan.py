@@ -5,13 +5,14 @@ from pathlib import Path
 from threading import local,Event
 import hashlib,math,tempfile,shutil,os
 from time import monotonic
-from .video_memory import memory_path,recall,remember
+from .video_memory import memory_path,stable_path,lookup,recall,remember
 from .decode_session import Throughput
 from .resources import available_memory
 from threading import Lock
 from .catalog import Catalog
 from .scan_report import Report
 from .failure_memory import FailureMemory,CachedFailure
+from .compare_memory import PairMemory
 from .fast_metadata import video_info
 from .duplicates import existing_number,letters
 from .files import Journal,identity,direct_directory_identity
@@ -30,6 +31,7 @@ class Entry:
     data:object=None
     group:object=None
     origin:float=0.
+    profiles:object=None
 
 
 move_lock=Lock()
@@ -153,14 +155,20 @@ def via_mp4(path,before,key,size,speed,mode,ctx,update,cause):
             duration=meta['duration']
             if not duration or not math.isfinite(duration) or duration<=0:raise MediaError('Durată absentă')
             ffmpeg(['-xerror','-err_detect','explode','-i',dest,'-map','0:V','-map','0:a?','-f','null','-'],ctx,timeout=3600)
-            data=film(dest,duration,speed,mode=='Totală',ctx,update)
-            return Entry(path,before,key,(duration,meta['width']*meta['height'],meta['fps'] or 0,size/duration),data)
+            profiles={} if mode=='Totală' else None
+            data=film(dest,duration,speed,mode=='Totală',ctx,update,profiles=profiles)
+            return Entry(path,before,key,(duration,meta['width']*meta['height'],meta['fps'] or 0,size/duration),data,profiles=profiles)
         except MediaError as err:
             raise MediaError(f'{cause} · Copie MP4 refuzată: {err}') from err
 
 
-def film(path,duration,speed,total,ctx,update,cache=None,small=False):
+def film(path,duration,speed,total,ctx,update,cache=None,small=False,profiles=None):
     rate={'Rapid':1,'Mediu':2,'Lent':4}[speed]
+    if total and profiles is not None:
+        from .full_sampling import full_profiles
+        streams=full_profiles(path,duration,ctx,update,cache)
+        stream=streams.pop(rate);profiles.update(streams)
+        return stream
     parts=([(start,min(60,math.ceil(duration-start))) for start in range(0,math.ceil(duration),60)]
            if total else list(rapid_windows(duration) if speed=='Rapid' else windows(duration)))
     stream=tempfile.TemporaryFile()
@@ -239,18 +247,19 @@ def confirm_sequence(current,previous,shift,rate,ctx):
     stop=min(current.rank[0],previous.rank[0]+offset)
     shorter=min(current.rank[0],previous.rank[0])
     if stop-start<max(3.,shorter*.75):return False
-    def frame(entry,t):
-        raw=ffmpeg(['-ss',str(t),'-i',entry.path,'-map','0:V:0','-frames:v','1',
-            '-vf','scale=27:27:flags=area,format=rgb24','-an','-threads','1','-f','rawvideo','-'],ctx,timeout=45)
-        return sample(t,raw) if len(raw)==2187 else None
-    hits=0
-    for i,fraction in enumerate((.5,.75,.3,.9,.6)):
-        t=start+(stop-start)*fraction
-        x,y=frame(current,t),frame(previous,t-offset)
-        if x and y and (x[1]^y[1]).bit_count()<=12 and sum(abs(a-b) for a,b in zip(x[4],y[4]))<=10*2187:
-            hits+=1
-        if hits+4-i<4:return False
-    return hits>=4
+    from .frame_reader import FrameReader
+    with FrameReader(ctx) as reader:
+        def frame(entry,t):
+            raw=reader.read(entry,t,27,27)
+            return sample(t,raw) if len(raw)==2187 else None
+        hits=0
+        for i,fraction in enumerate((.5,.75,.3,.9,.6)):
+            t=start+(stop-start)*fraction
+            x,y=frame(current,t),frame(previous,t-offset)
+            if x and y and (x[1]^y[1]).bit_count()<=12 and sum(abs(a-b) for a,b in zip(x[4],y[4]))<=10*2187:
+                hits+=1
+            if hits+4-i<4:return False
+        return hits>=4
 
 
 def match_film(db,item,stream,speed,ctx,tick=lambda:None,verify=None):
@@ -306,6 +315,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
     memory=state/'video-memory-v1'
     error_memory=FailureMemory(state)
     failure_targets={}
+    source_identities={}
     remembered_errors=set()
     if not photo and not exact:memory.mkdir(exist_ok=True)
     with Catalog(state) as index,tempfile.NamedTemporaryFile(mode='w',encoding='utf-8-sig',prefix='duplicate-errors-',suffix='.txt',dir=state,delete=False) as log:
@@ -324,6 +334,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
         sizes={r[0] for r in db.execute('SELECT size FROM media GROUP BY size HAVING COUNT(*)>1')}
         entries={};hashes={};active={};pending={}
         done=0
+        match_seconds=0.
         damaged=0
         failed_sources={}
         reused=set()
@@ -341,18 +352,27 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                 raise
 
         recovering=set()
+        def remember_all(path,before,rank,data,profiles):
+            if shutil.disk_usage(memory).free<1024**3:return
+            remember(stable_path(memory,path,before,mode,speed),rank,data,reader)
+            for rate,stream in (profiles or {}).items():
+                pace={1:'Rapid',2:'Mediu',4:'Lent'}[rate]
+                remember(stable_path(memory,path,before,'Totală',pace),rank,stream,reader)
+
         def recover(row,path,before,key,size,update,exc):
             recovering.add(row[0])
             try:
                 entry=via_mp4(path,before,key,size,speed,mode,reader,update,exc)
                 try:
                     if identity(path)!=before:raise ValueError('Sursă schimbată la recuperare')
-                    if shutil.disk_usage(memory).free>1024**3:
-                        remember(memory_path(memory,path,before,mode,speed),entry.rank,entry.data,reader)
+                    remember_all(path,before,entry.rank,entry.data,entry.profiles)
                     return entry
                 except BaseException:
                     entry.data.close()
                     raise
+                finally:
+                    for stream in (entry.profiles or {}).values():stream.close()
+                    entry.profiles=None
             finally:recovering.discard(row[0])
 
         def inspect_row(row):
@@ -361,6 +381,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             def update(percent,stage):active[item]=(percent,path.name+' · '+stage)
             update(0,'verific')
             before=identity(path)
+            source_identities[item]=before
             if not photo and before[2:]==[size,mtime] and not size:
                 failed_sources[item]=True
                 raise ValueError('Fișier gol')
@@ -378,11 +399,10 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             if exact:return Entry(path,before,key,(size,))
             if not photo:
                 update(8,'verific memoria')
-                target=memory_path(memory,path,before,mode,speed)
-                cached=recall(target)
+                target,cached,reason=lookup(memory,path,before,mode,speed,reader)
                 if cached:
                     reused.add(item)
-                    update(94,'din memorie · așteaptă compararea')
+                    update(94,reason+' · din memorie · așteaptă compararea')
                     return Entry(path,before,key,*cached)
                 failure_target=error_memory.target(target,[path.suffix.lower(),reader.profile.threads,getattr(ctx,'multi_rate',False)])
                 failure_targets[item]=(failure_target,before)
@@ -416,22 +436,25 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     '-select_streams','v:0','-show_entries','stream=nb_read_frames','-of','csv=p=0',path],reader,timeout=600)
                 duration=int(frames.strip())/meta['fps']
             if not duration or not math.isfinite(duration) or duration<=0:raise ValueError('Durată necunoscută')
-            cache=memory_path(memory,path,before,'windows-v1','shared') if shutil.disk_usage(memory).free>2*1024**3 else None
+            cache=stable_path(memory,path,before,'windows-v1','shared') if shutil.disk_usage(memory).free>2*1024**3 else None
             multi=getattr(ctx,'multi_rate',False) and speed!='Rapid'
+            profiles={} if mode=='Totală' else None
             try:data=film(path,duration,speed,mode=='Totală',reader,update,cache,
-                          0<pixels and ((pixels<=320*240 and speed=='Rapid' and mode=='Parțială') or multi))
+                          0<pixels and ((pixels<=320*240 and speed=='Rapid' and mode=='Parțială') or multi),profiles=profiles)
             except MediaError as exc:
                 if not any(s in str(exc).lower() for s in ('segment nedecodat','invalid data','header damaged','decoding error')):raise
                 return recover(row,path,before,key,size,update,exc)
             rank=(duration,pixels,meta['fps'] or 0,size/duration)
             try:
                 if identity(path)!=before:raise ValueError('Fișier schimbat la analiză')
-                if shutil.disk_usage(memory).free>1024**3:remember(target,rank,data,reader)
+                remember_all(path,before,rank,data,profiles)
                 update(94,'pregătit · așteaptă compararea')
                 return Entry(path,before,key,rank,data)
             except BaseException:
                 data.close()
                 raise
+            finally:
+                for stream in (profiles or {}).values():stream.close()
 
         def accept(item,e):
             if identity(e.path)!=e.before:raise ValueError('Sursă schimbată')
@@ -459,10 +482,17 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                     folder='Duplicate posibile'
                     def verify(candidate,shift,rate):
                         prior=entries[candidate]
-                        if not confirm_sequence(e,prior,shift,rate,ctx):return False
+                        def check(previous,delta):
+                            active[item]=(95,e.path.name+' · confirmare secvențe')
+                            saved=pairs.get(e,previous,delta,rate)
+                            if saved is not None:return saved
+                            result=confirm_sequence(e,previous,delta,rate,ctx)
+                            pairs.put(e,previous,delta,rate,result)
+                            return result
+                        if not check(prior,shift):return False
                         e.origin=prior.origin-shift/rate
                         leader=max(prior.group or [prior],key=lambda member:member.rank)
-                        return leader is prior or confirm_sequence(e,leader,round((leader.origin-e.origin)*rate),rate,ctx)
+                        return leader is prior or check(leader,round((leader.origin-e.origin)*rate))
                     other=match_film(db,item,e.data,speed,ctx,heartbeat,verify)
                 db.commit()
             entries[item]=e
@@ -484,8 +514,10 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             ctx.file_rows=tuple(rows)
             ctx.file_percent=rows[0][0] if rows else 100
             auto=f' · Auto {adaptive.level}' if not limit() else ''
-            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Erori memorate {len(remembered_errors)} · Din memorie {len(reused)} · Active {len(rows)}'+auto,force=force)
+            extra=f' · Perechi cache {pairs.hits} · Calitate cache {getattr(ctx,"quality_hits",0)}' if pairs else ''
+            ctx.progress(done,total,f'Analizate {done}/{total} · Rămase {total-done} · Duplicate {groups.found} · Mutate {groups.moved} · Erori {errors} · Erori memorate {len(remembered_errors)} · Din memorie {len(reused)} · Active {len(rows)}'+extra+auto,force=force)
         rows=iter(index.rows(kind))
+        pairs=PairMemory(state) if not photo and not exact else None
         pool=ThreadPoolExecutor(max_workers=8)
         more=True
         def fill():
@@ -530,7 +562,9 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                                 adaptive.observe(min(60,e.rank[0]) if not photo and not exact else 1)
                             active[item]=(95,e.path.name+' · comparare')
                             status()
-                            accept(item,e)
+                            started_match=monotonic()
+                            try:accept(item,e)
+                            finally:match_seconds+=monotonic()-started_match
                     except (MediaError,ValueError,OSError) as exc:
                         errors+=1
                         stage=active.get(item,(0,'pregătire'))[1]
@@ -543,20 +577,23 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                                 target,expected=failure_targets[item]
                                 if identity(Path(row[1]))==expected:error_memory.remember(target,exc)
                             except (OSError,ValueError):pass
-                        if failed_sources.pop(item,False) and not preview:
+                        failed=failed_sources.pop(item,False)
+                        from .media_health import unreadable_media
+                        review=e is None and getattr(ctx,'quarantine_unreadable',False) and unreadable_media(exc)
+                        if (failed or review) and not preview:
                             from .media_health import structural_damage
                             from .files import available
                             src=Path(row[1])
                             try:
                                 current=identity(src)
-                                if current[2:]==list(row[2:4]) and src.parent.name.casefold()!='corupte':
+                                if current==source_identities.get(item) and current[2:]==list(row[2:4]) and src.parent.name.casefold()!='corupte':
                                     proof=structural_damage(src,current)
-                                    if proof:
+                                    if proof or review:
                                         dest=available(root/'Corupte'/src.name)
                                         with move_lock,Journal(state/'journal.sqlite3') as journal:
-                                            journal.move(src,dest,ctx,kind='corrupt-confirmed',expected=current)
+                                            journal.move(src,dest,ctx,kind='corrupt-confirmed' if proof else 'media-unreadable',expected=current)
                                         damaged+=1
-                                        stage+=f' · {proof} · mutat în {dest}'
+                                        stage+=f' · {proof or "Media neprocesabilă; corupție neconfirmată"} · mutat în {dest}'
                             except (OSError,ValueError,RuntimeError,MediaError) as problem:
                                 stage+=f' · carantină neconfirmată {problem}'
                         report.record(row[1],stage,exc)
@@ -567,6 +604,7 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
                             e.data=None
                         active.pop(item,None)
                         failure_targets.pop(item,None)
+                        source_identities.pop(item,None)
                     done+=1
             status(True)
             report.finish('Finalizat',done,total)
@@ -580,6 +618,9 @@ def scan(root,state,kind,mode,speed,limit,ctx,faces=True):
             report.finish('Întrerupt',done,total)
             raise
         finally:
+            if pairs:pairs.close()
+            log.write(f'\nComparare/confirmare/calitate: {match_seconds:.3f}s; din acestea citire cadre: {getattr(ctx,"frame_seconds",0):.3f}s; perechi reutilizate: {pairs.hits if pairs else 0}; măsurători calitate reutilizate: {getattr(ctx,"quality_hits",0)}\n')
+            log.flush()
             stop.set()
             pool.shutdown(wait=True,cancel_futures=True)
             for future in pending:

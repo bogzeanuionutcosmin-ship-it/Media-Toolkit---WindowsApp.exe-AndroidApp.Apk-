@@ -28,6 +28,19 @@ class Session:
             self.container.close()
             self.container=None
 
+    def frame(self,seconds,width,height):
+        stream=self.video;target=round(seconds,6);deadline=monotonic()+45
+        self.container.seek(int(target/stream.time_base),stream=stream)
+        for frame in self.container.decode(stream):
+            self.ctx.check()
+            if monotonic()>deadline or frame.is_corrupt or frame.rotation or frame.pts is None:
+                raise ValueError('Cadru nesigur')
+            if frame.time+1e-8<target:continue
+            if frame.interlaced_frame or frame.color_range not in (0,1) or frame.colorspace not in (1,2,5,6):
+                raise ValueError('Conversie de culoare neconfirmată')
+            return frame.reformat(width=width,height=height,format='rgb24',interpolation='AREA').to_ndarray().tobytes()
+        raise ValueError('Cadru indisponibil')
+
     def read(self,start,length,rate,extras=()):
         import av
         stream=self.video

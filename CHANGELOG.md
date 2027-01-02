@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0.dev92 — în validare
+
+- Totală pregătește distinct toate vitezele din aceeași decodare; Parțială extrage datele compatibile din memorie.
+- Chei de memorie stabile la redenumire, păstrând verificările de mărime, modificare și conținut.
+- Memorie persistentă pentru verificarea perechilor și măsurătorile de calitate; migrare compatibilă a măsurătorilor vechi.
+- Estimare provizorie înainte de 100 de fișiere și timpi măsurați în jurnal.
+- Carantină cu diagnostic distinct pentru media neprocesabilă, protejând erorile tranzitorii și fișierele schimbate între timp.
+
 ## 0.1.0.dev91 — în validare
 
 - Undo global și buton dedicat pentru restaurarea întregii reclasificări.

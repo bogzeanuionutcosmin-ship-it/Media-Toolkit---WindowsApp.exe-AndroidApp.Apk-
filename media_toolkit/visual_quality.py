@@ -25,44 +25,69 @@ def detail(rgb):
     return measurements(rgb)['score']
 
 
-def frame_metrics(entry,time,ctx):
+def frame_metrics(entry,time,ctx,reader=None):
     from pathlib import Path
     import json,os,uuid,hashlib,math
     from .files import identity
     from .engine import find_tool
-    from .video_memory import memory_path
-    directory=getattr(ctx,'quality_cache',None)
-    target=None
+    from .compare_memory import entry_token,register_runtime,IdentityHistory,runtime
+    from .video_memory import _samples,_path
+    directory=getattr(ctx,'quality_cache',None);target=None
     before=identity(entry.path)
     if entry.before and before!=entry.before:raise MediaError('Fișier schimbat înaintea măsurării calității')
-    if directory:
-        directory=Path(directory)
-        directory.mkdir(parents=True,exist_ok=True)
-        token=entry.key or memory_path(directory,entry.path,before,'quality-frame-v4','shared').stem
-        tool=Path(find_tool('ffmpeg'))
-        key=json.dumps([4,token,time,tool.stat().st_size,tool.stat().st_mtime_ns])
-        target=directory/(hashlib.sha256(key.encode()).hexdigest()+'.json')
+    def load(candidate,version):
         try:
-            data=json.loads(target.read_text('utf-8'))
-            if (data.get('version')==4 and set(data['metrics'])=={'score','clarity','noise','blocking','usable'}
-                and type(data['metrics']['usable']) is bool
-                and all(isinstance(data['metrics'][k],(int,float)) and math.isfinite(data['metrics'][k]) and data['metrics'][k]>=0
-                        for k in ('score','clarity','noise','blocking'))
-                and identity(entry.path)==before):
-                return data['metrics']
+            data=json.loads(candidate.read_text('utf-8'));metrics=data['metrics']
+            if data.get('version')!=version or set(metrics)!={'score','clarity','noise','blocking','usable'}:return None
+            if type(metrics['usable']) is not bool:return None
+            if not all(type(metrics[k]) in (int,float) and math.isfinite(metrics[k]) and metrics[k]>=0 for k in ('score','clarity','noise','blocking')):return None
+            if version==5 and data.get('checksum')!=hashlib.sha256(json.dumps(metrics,sort_keys=True).encode()).hexdigest():return None
+            if identity(entry.path)==before:return metrics
         except (OSError,ValueError,KeyError,TypeError):pass
-    raw=ffmpeg(['-ss',str(time),'-i',entry.path,'-map','0:V:0','-frames:v','1',
-        '-vf','scale=640:360:flags=area,format=rgb24','-an','-threads','1','-f','rawvideo','-'],ctx,timeout=45)
-    if identity(entry.path)!=before:raise MediaError('Fișier schimbat la măsurarea calității')
-    if len(raw)!=640*360*3:return None
-    metrics=measurements(raw)
-    if target:
+    def save(metrics):
+        if not target:return
         tmp=target.with_suffix('.'+uuid.uuid4().hex+'.tmp')
         try:
-            tmp.write_text(json.dumps(dict(version=4,metrics=metrics)),encoding='utf-8')
-            os.replace(tmp,target)
+            payload=dict(version=5,metrics=metrics,checksum=hashlib.sha256(json.dumps(metrics,sort_keys=True).encode()).hexdigest())
+            tmp.write_text(json.dumps(payload),encoding='utf-8');os.replace(tmp,target)
         except OSError:pass
         finally:tmp.unlink(missing_ok=True)
+    if directory:
+        directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
+        if not hasattr(ctx,'_quality_runtime'):
+            try:
+                checksum=register_runtime(find_tool('ffmpeg'),directory.parent)
+                aliases=json.loads((directory.parent/'quality-runtime-aliases.json').read_text('utf-8')).get(checksum,[])
+            except (OSError,ValueError,TypeError,AttributeError):
+                checksum,size,mtime=runtime();aliases=[[size,mtime]]
+            aliases=[a for a in aliases if isinstance(a,list) and len(a)==2 and all(type(n) is int for n in a)]
+            ctx._quality_runtime=checksum,aliases
+        checksum,aliases=ctx._quality_runtime
+        key=json.dumps([5,entry_token(entry),time,checksum])
+        target=directory/(hashlib.sha256(key.encode()).hexdigest()+'.json')
+        metrics=load(target,5)
+        if metrics is not None:
+            ctx.quality_hits=getattr(ctx,'quality_hits',0)+1
+            return metrics
+        if not hasattr(entry,'_legacy_quality_tokens'):
+            if not hasattr(ctx,'_identity_history'):ctx._identity_history=IdentityHistory(directory.parent)
+            samples=_samples(entry.path,before)
+            tokens={_path(directory,old,'quality-frame-v4','shared',samples).stem for old in ctx._identity_history.candidates(before)}
+            if entry.key:tokens.add(entry.key)
+            entry._legacy_quality_tokens=tokens
+        for token in entry._legacy_quality_tokens:
+            for size,mtime in aliases:
+                legacy=directory/(hashlib.sha256(json.dumps([4,token,time,size,mtime]).encode()).hexdigest()+'.json')
+                metrics=load(legacy,4)
+                if metrics is not None:
+                    save(metrics);ctx.quality_hits=getattr(ctx,'quality_hits',0)+1
+                    return metrics
+    raw=(reader.read(entry,time,640,360) if reader else
+         ffmpeg(['-ss',str(time),'-i',entry.path,'-map','0:V:0','-frames:v','1',
+            '-vf','scale=640:360:flags=area,format=rgb24','-an','-threads','1','-f','rawvideo','-'],ctx,timeout=45))
+    if identity(entry.path)!=before:raise MediaError('Fișier schimbat la măsurarea calității')
+    if len(raw)!=640*360*3:return None
+    metrics=measurements(raw);save(metrics)
     return metrics
 
 
@@ -74,19 +99,21 @@ def winner(items,ctx):
     if end<=start:raise MediaError('Porțiune comună absentă')
     scores=[[] for e in items]
     measured=[[] for e in items]
-    for fraction in (.2,.35,.5,.65,.8):
-        time=start+fraction*(end-start)
-        values=[]
-        for entry in items:
-            ctx.check()
-            metrics=frame_metrics(entry,time-entry.origin,ctx)
-            if not metrics or not metrics['usable']:break
-            values.append(metrics)
-        if len(values)==len(items) and max(v['score'] for v in values)>1:
-            maximum=max(v['score'] for v in values)
-            for series,history,value in zip(scores,measured,values):
-                series.append(value['score']/maximum)
-                history.append(value)
+    from .frame_reader import FrameReader
+    with FrameReader(ctx) as reader:
+        for fraction in (.2,.35,.5,.65,.8):
+            time=start+fraction*(end-start)
+            values=[]
+            for entry in items:
+                ctx.check()
+                metrics=frame_metrics(entry,time-entry.origin,ctx,reader)
+                if not metrics or not metrics['usable']:break
+                values.append(metrics)
+            if len(values)==len(items) and max(v['score'] for v in values)>1:
+                maximum=max(v['score'] for v in values)
+                for series,history,value in zip(scores,measured,values):
+                    series.append(value['score']/maximum)
+                    history.append(value)
     if len(scores[0])<3:raise MediaError('Calitate vizuală incertă · prea puține cadre comparabile')
     estimates=list(map(median,scores))
     for entry,score,history in zip(items,estimates,measured):
